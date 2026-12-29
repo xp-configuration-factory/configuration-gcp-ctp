@@ -12,8 +12,8 @@ import (
 const backupAPI = "admin.uxp.upbound.io/v1beta1"
 
 // backup is the GCS bucket for UXP's backups and their configuration in the
-// cluster. The Objects aren't gated: they fail until UXP has installed its CRDs,
-// and provider-kubernetes tries again.
+// cluster. The Objects don't wait for UXP: they fail until it has installed its
+// CRDs, and provider-kubernetes tries again.
 type backup struct{ noValidate }
 
 func (backup) Build(in *input) (built, error) {
@@ -45,9 +45,13 @@ func (backup) Build(in *input) (built, error) {
 			},
 		})
 	}
+	messages := gate(in, models, in.backup.located(), locationSet, keyBackupBucket, keyBackupConfig, keyBackupSchedule)
 	resources, err := toComposedResources(in, models)
-	return built{resources: resources}, err
+	return built{resources: resources, messages: messages}, err
 }
+
+// locationSet is what a gate waits for that backup.location opens.
+const locationSet = "backup.location names a GCS bucket"
 
 func backupConfigName(in *input) string { return in.id + "-backup" }
 

@@ -59,7 +59,10 @@ func backupStatus(in *input) *gcpv1alpha1.ControlPlaneStatusControlplaneBackup {
 	if !in.backup.enabled {
 		return nil
 	}
-	s := &gcpv1alpha1.ControlPlaneStatusControlplaneBackup{Enabled: ptr.To("yes"), BucketRef: ptr.To(in.backup.location)}
+	s := &gcpv1alpha1.ControlPlaneStatusControlplaneBackup{Enabled: ptr.To("yes")}
+	if in.backup.bucket != "" {
+		s.BucketRef = ptr.To(in.backup.bucket)
+	}
 	if in.project != "" {
 		s.ServiceAccountEmail = ptr.To(cmp.Or(in.createdAccountEmail, in.backupAccountEmail()))
 	}
@@ -137,6 +140,16 @@ func conditions(in *input) *[]gcpv1alpha1.ControlPlaneStatusControlplaneConditio
 	if in.licenseHolder != "" {
 		add("LicenseConflict", "True", "DuplicateSecret", fmt.Sprintf(
 			"License secret is already claimed by ControlPlane '%s'. Each ControlPlane must use a unique license secret.", in.licenseHolder))
+	}
+	if in.backup.enabled && !in.backup.located() {
+		message := "Backup is on, but spec.parameters.backup.location is missing or isn't the name of a GCS bucket"
+		if bucket := in.backup.bucket; bucket != "" {
+			message += fmt.Sprintf(". What is composed of the backup stays and uses the bucket %s, but a part that is missing "+
+				"isn't composed. Set the location to %s to keep this bucket.", bucket, bucket)
+		} else {
+			message += ", so nothing is backed up. Set it to the name of the bucket for the backups."
+		}
+		add("BackupLocationMissing", "True", "MissingField", message)
 	}
 	return &out
 }

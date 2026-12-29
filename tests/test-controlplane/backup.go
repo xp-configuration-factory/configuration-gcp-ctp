@@ -31,6 +31,37 @@ func backupCases() []testCase {
 			},
 		},
 
+		// The XRD doesn't ask for a location. Without one nothing is composed that needs the bucket, also not once UXP
+		// runs, and a condition says what is missing. The rest of the backup is there.
+		{
+			name:     "backup-without-location",
+			xr:       xr(obj{"backup": obj{"enabled": "yes", "schedule": "@daily"}}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release")},
+			expected: list{
+				expectXR(merge(
+					composes(smallestAnd(
+						ref{objectType, "test-cp-backup-rbac"},
+						ref{objectType, "test-cp-backup-rbac-binding"},
+						ref{serviceAccountType, "test-cp-backup-identity"},
+						ref{serviceAccountMemberType, "test-cp-backup-wi-binding"},
+						ref{objectType, "test-cp-backup-sa"},
+						ref{objectType, "test-cp-controller-restart"},
+					)...),
+					status(obj{
+						"backup": exact(obj{
+							"enabled":             "yes",
+							"serviceAccountEmail": "test-cp-backup@my-project.iam.gserviceaccount.com",
+						}),
+						"conditions": list{
+							obj{"type": "Ready"},
+							locationMissing("Backup is on, but spec.parameters.backup.location is missing or isn't the name of a " +
+								"GCS bucket, so nothing is backed up. Set it to the name of the bucket for the backups."),
+						},
+					}),
+				)),
+			},
+		},
+
 		// UXP's own Backup, BackupSchedule and Restore objects can run again in the control plane that is restored
 		// from a backup that has them.
 		{
@@ -145,6 +176,11 @@ func backupCases() []testCase {
 			expected: list{expect(objectType, "test-cp-backup-restore", obj{"managementPolicies": list{"Observe"}})},
 		},
 	}
+}
+
+// locationMissing is the condition of an XR whose backup is on without a usable location.
+func locationMissing(message string) obj {
+	return obj{"type": "BackupLocationMissing", "status": "True", "reason": "MissingField", "message": message}
 }
 
 // installFrom restores from another bucket than the control plane's own.

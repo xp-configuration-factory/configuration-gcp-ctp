@@ -46,7 +46,9 @@ type autoscalingParameters struct {
 type backupParameters struct {
 	enabled  bool
 	location string
-	bucket   string // location, or empty when that is no name of a bucket
+	// bucket is location when that is the name of a bucket. Otherwise it is the
+	// bucket that is there already, which newInput reads, or empty.
+	bucket string
 	// retain keeps the bucket when the XR is deleted.
 	retain   bool
 	schedule string
@@ -69,6 +71,10 @@ type argoCDParameters struct {
 
 // secretRef names a Secret of the management cluster.
 type secretRef struct{ name, namespace string }
+
+// located reports whether location is the name of a bucket. The XRD doesn't ask for
+// one.
+func (b backupParameters) located() bool { return bucketName(b.location) != "" }
 
 // restores reports whether the control plane starts from an earlier backup.
 func (b backupParameters) restores() bool {

@@ -82,9 +82,10 @@ func (backupAccess) Build(in *input) (built, error) {
 			Bucket: ptr.To(source),
 		})
 	}
-	messages := gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
+	messages := gate(in, models, in.backup.located(), locationSet, keyBackupBucketRole)
+	messages = append(messages, gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
 		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupSourceRole, keyBackupServiceAccount,
-		keyControllerRestart)
+		keyControllerRestart)...)
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
 }

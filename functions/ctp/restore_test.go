@@ -44,6 +44,7 @@ func TestRestoreGate(t *testing.T) {
 	}{
 		"Open":                 {everything(), before, true},
 		"OpenForOwnBucket":     {fromOwnBucket(), noSource, true},
+		"OwnBucketNoLocation":  {withoutLocation(fromOwnBucket()), noSource, true},
 		"NoLicenseRequested":   {with(everything(), obj{"license": nil}), before.but(keyLicense, nil), true},
 		"UXPNotDeployed":       {everything(), before.but(keyUXPRelease, obj{"atProvider": obj{"state": "pending-install"}}), false},
 		"UXPWithAccount":       {everything(), uxpWith("my-ctp-backup@my-project.iam.gserviceaccount.com"), true},

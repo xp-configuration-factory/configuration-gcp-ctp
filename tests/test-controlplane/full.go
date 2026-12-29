@@ -361,8 +361,27 @@ func fullCases() []testCase {
 				allOnceSettled("")...,
 			)),
 
+		locationTakenOut(),
 		switchedOff(),
 	}
+}
+
+// locationTakenOut has everything there, and an XR whose backup is still on but no longer has a location. The bucket,
+// what uses it and UXP's access to it stay as they are.
+func locationTakenOut() testCase {
+	c := fullCase("full-location-taken-out", settled(), append(
+		list{composesFull(fullResources.keys, "True", merge(settledStatus, obj{
+			"conditions": append(slices.Clone(settledStatus["conditions"].(list)), locationMissing(
+				"Backup is on, but spec.parameters.backup.location is missing or isn't the name of a GCS bucket. What is "+
+					"composed of the backup stays and uses the bucket my-ctp-backups, but a part that is missing isn't "+
+					"composed. Set the location to my-ctp-backups to keep this bucket.")),
+		}))},
+		allOnceSettled("")...,
+	))
+	backup := merge(fullParameters["backup"].(obj))
+	delete(backup, "location")
+	c.xr = controlPlane(created("my-xr", fullNamespace, fullCreated), merge(fullParameters, obj{"backup": backup}))
+	return c
 }
 
 // switchedOff has everything there, and an XR that asks for none of the add-ons any more, nor for a license. What was

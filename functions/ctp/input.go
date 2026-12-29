@@ -120,12 +120,28 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 	}
 	in.readLicense(&oxr.Resource.Unstructured, controlPlanes)
 	in.readK8gb(controlPlanes)
+	in.readBucket()
 	in.readRestore()
 	return in, nil
 }
 
+// readBucket finds the bucket of a backup that no longer has a location. What is
+// there of the backup stays, and needs its name.
+func (in *input) readBucket() {
+	if in.backup.located() {
+		return
+	}
+	in.backup.bucket = cmp.Or(
+		in.observedString(keyBackupBucket, "metadata.annotations["+externalNameAnnotation+"]"),
+		in.observedString(keyBackupBucket, "metadata.name"),
+		in.observedString(keyBackupConfig, "spec.forProvider.manifest.spec.objectStorage.bucket"),
+		in.observedString(keyBackupBucketRole, "spec.forProvider.bucketRef.name"),
+	)
+}
+
 // readRestore reads how far the restore of backup.installFrom is. It comes after
-// readLicense, as UXP restores only with a license.
+// readLicense, as UXP restores only with a license, and after readBucket, as the
+// backup can be in the control plane's own bucket.
 func (in *input) readRestore() {
 	if !in.backup.restores() {
 		return

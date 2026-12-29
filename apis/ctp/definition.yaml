@@ -127,6 +127,10 @@ spec:
                           never deleted by Crossplane.
                           Bucket names are globally unique (3–63 chars, lowercase
                           letters, digits, hyphens, underscores, and dots).
+                          Needed when backup is enabled: without it nothing is
+                          backed up, and the BackupLocationMissing condition in
+                          status.controlplane.conditions says so. Taking it out
+                          later deletes neither the bucket nor the access to it.
                         pattern: '^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$'
                       retainOnDelete:
                         type: string
@@ -341,7 +345,9 @@ spec:
                         description: Whether backup is enabled for this control plane.
                         type: string
                       bucketRef:
-                        description: GCS bucket name configured as the backup destination.
+                        description: >-
+                          GCS bucket that the backups go to: backup.location, or the bucket that is there
+                          already when the location was taken out. Missing without either.
                         type: string
                       serviceAccountEmail:
                         description: Email of the Google ServiceAccount created for the UXP backup controller.
@@ -444,21 +450,23 @@ spec:
                       others are listed only while they apply. NodePoolMachineTypeImmutable:
                       nodes.machineType differs from the machine type of the running node pool,
                       which can't be changed in place. LicenseConflict: another ControlPlane
-                      owns the license Secret.
+                      owns the license Secret. BackupLocationMissing: backup is enabled without
+                      a backup.location.
                     type: array
                     items:
                       type: object
                       properties:
                         type:
                           description: >-
-                            What the condition is about: Ready, NodePoolMachineTypeImmutable or
-                            LicenseConflict.
+                            What the condition is about: Ready, NodePoolMachineTypeImmutable,
+                            LicenseConflict or BackupLocationMissing.
                           type: string
                         status:
                           description: >-
                             "True" or "False". Ready is "True" when all resources composed so
-                            far are synced and ready. NodePoolMachineTypeImmutable and
-                            LicenseConflict are "True" while the problem exists.
+                            far are synced and ready. NodePoolMachineTypeImmutable,
+                            LicenseConflict and BackupLocationMissing are "True" while the
+                            problem exists.
                           type: string
                         reason:
                           description: Short CamelCase reason for the status, for example Creating or DuplicateSecret.
