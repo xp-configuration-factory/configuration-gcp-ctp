@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -36,6 +37,11 @@ type input struct {
 	// createdAccountEmail is what the service account of the backups reports,
 	// empty until it does.
 	createdAccountEmail string
+
+	// restorable is true once UXP's controller can read the backup to restore.
+	restorable bool
+	// restored is true once there is a Restore, whatever became of it.
+	restored bool
 
 	// Knative Serving can be installed once cert-manager and the operator, which
 	// bring its CRDs, are deployed.
@@ -112,7 +118,27 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 	}
 	in.readLicense(&oxr.Resource.Unstructured, controlPlanes)
 	in.readK8gb(controlPlanes)
+	in.readRestore()
 	return in, nil
+}
+
+// readRestore reads how far the restore of backup.installFrom is. It comes after
+// readLicense, as UXP restores only with a license.
+func (in *input) readRestore() {
+	if !in.backup.restores() {
+		return
+	}
+	in.restorable = in.deployed[keyUXPRelease] && in.licensed &&
+		in.observedString(keyUXPRelease, uxpAccountPath) == in.backupAccountEmail()
+	for _, key := range restoreNeeds(in) {
+		in.restorable = in.restorable && in.ready[key]
+	}
+
+	// The Object loses the manifest when the Restore is deleted in the cluster. Then
+	// its policies tell: they have no Create once there was one.
+	policies := in.observedStrings(keyBackupRestore, "spec.managementPolicies")
+	watches := len(policies) > 0 && !slices.Contains(policies, "Create") && !slices.Contains(policies, "*")
+	in.restored = watches || in.observedObject(keyBackupRestore, "status.atProvider.manifest") != nil
 }
 
 func readParameters(oxr *resource.Composite) (*parameters, error) {
@@ -147,6 +173,16 @@ func (in *input) observedStrings(name resource.Name, path string) []string {
 	}
 	list, _ := fieldpath.Pave(in.observed[name].Resource.Object).GetStringArray(path)
 	return list
+}
+
+// observedObject is nil when the resource or the field isn't there.
+func (in *input) observedObject(name resource.Name, path string) map[string]any {
+	if !in.exists(name) {
+		return nil
+	}
+	v, _ := fieldpath.Pave(in.observed[name].Resource.Object).GetValue(path)
+	m, _ := v.(map[string]any)
+	return m
 }
 
 // stringAt is empty when the field isn't there.

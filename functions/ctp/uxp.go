@@ -21,6 +21,10 @@ const (
 // Google service account that it acts as, through GKE Workload Identity.
 const googleAccountAnnotation = "iam.gke.io/gcp-service-account"
 
+// uxpAccountPath is where uxp-release has the Google service account of UXP's
+// controller.
+const uxpAccountPath = "spec.forProvider.values.upbound.manager.customAnnotations[" + googleAccountAnnotation + "]"
+
 // uxp is Upbound Crossplane in the cluster.
 type uxp struct{ noValidate }
 

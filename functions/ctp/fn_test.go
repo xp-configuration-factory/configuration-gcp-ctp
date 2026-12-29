@@ -75,6 +75,8 @@ func reports(key resource.Name) obj {
 	switch key {
 	case keyCluster:
 		return obj{"gke": obj{"nodePool": obj{"instanceType": "n2-standard-8"}}}
+	case keyBackupRestore:
+		return manifest(obj{"kind": "Restore", "status": obj{"phase": "Completed"}})
 	case keyKnativeServing:
 		return manifest(obj{"status": obj{"conditions": []any{condition("Ready", "True")}}})
 	case keyK8gbAddress:
@@ -244,8 +246,8 @@ func TestIdentity(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("not composed: %v", slices.Sorted(maps.Keys(want)))
 	}
-	if total := len(rsp.GetDesired().GetResources()); total != 51 || usages != 16 {
-		t.Errorf("want 51 resources with 16 Usages, got %d with %d", total, usages)
+	if total := len(rsp.GetDesired().GetResources()); total != 53 || usages != 16 {
+		t.Errorf("want 53 resources with 16 Usages, got %d with %d", total, usages)
 	}
 	if got := messages(rsp, fnv1.Severity_SEVERITY_NORMAL); len(got) != 0 {
 		t.Errorf("nothing waits, but there are messages: %q", got)
@@ -297,7 +299,9 @@ func TestGateMessages(t *testing.T) {
 				"argocd-gateway and argocd-httproute: composed once envoy-gateway-release is deployed",
 				"argocd-issuer and argocd-cert: composed once certmanager-release is deployed",
 				"argocd-app: composed once argocd-release is deployed",
-				"backup-identity, backup-wi-binding, backup-bucket-role, backup-sa, controller-restart and backup-restore: composed once uxp-release is deployed",
+				"backup-identity, backup-wi-binding, backup-bucket-role, backup-source-role, backup-sa and controller-restart: composed once uxp-release is deployed",
+				"backup-restore: composed once uxp-release is deployed with the backup's service account, backup-identity, backup-wi-binding, " +
+					"backup-source-role and backup-source-config are ready, and a requested license is installed",
 				license,
 				"knative-operator-release, knative-serving-ns and knative-serving-cr: composed once uxp-license is ready",
 				"upbound-runtime-config: composed once vpa-release is deployed or knative-serving-cr serves",
@@ -338,7 +342,7 @@ func TestGateMessages(t *testing.T) {
 	}
 }
 
-// managementPolicies reaches the Network and the GKE, and nothing else. Five
+// managementPolicies reaches the Network and the GKE, and nothing else. Six
 // resources have policies of their own. The two that patch what UXP's chart
 // installed never delete it.
 func TestManagementPolicies(t *testing.T) {
@@ -369,7 +373,7 @@ func TestManagementPolicies(t *testing.T) {
 					want = tc.bucket
 				case keyBackupServiceAccount, keyControllerRestart:
 					want = policies("Observe", "Create", "Update", "LateInitialize")
-				case keyK8gbCoreDNS:
+				case keyK8gbCoreDNS, keyBackupRestore:
 					want = policies("Observe")
 				case keyKnativeOperatorRelease:
 					want = policies("Create", "Observe")

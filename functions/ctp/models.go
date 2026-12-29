@@ -67,8 +67,13 @@ var allButDelete = []string{"Observe", "Create", "Update", "LateInitialize"}
 // patched is an object that a Helm release installed, of which the manifest has
 // only what is added. Its Object never deletes it.
 func patched(in *input, manifest map[string]any) *kubernetesv1alpha1.Object {
+	return objectWithPolicies(in, allButDelete, manifest)
+}
+
+// objectWithPolicies is an object that its Object doesn't fully manage.
+func objectWithPolicies(in *input, policies []string, manifest map[string]any) *kubernetesv1alpha1.Object {
 	o := object(in, manifest)
-	o.Spec.ManagementPolicies = policyItems[kubernetesv1alpha1.ObjectSpecManagementPoliciesItem](allButDelete)
+	o.Spec.ManagementPolicies = policyItems[kubernetesv1alpha1.ObjectSpecManagementPoliciesItem](policies)
 	return o
 }
 

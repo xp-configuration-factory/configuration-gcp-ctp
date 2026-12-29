@@ -37,6 +37,10 @@ var fullStatus = map[string]obj{
 	"k8gb-coredns-observe": {"atProvider": obj{"manifest": obj{"status": obj{
 		"loadBalancer": obj{"ingress": list{obj{"ip": "203.0.113.20"}}},
 	}}}},
+	"backup-restore": {"atProvider": obj{"manifest": obj{
+		"kind":   "Restore",
+		"status": obj{"phase": "Completed"},
+	}}},
 	"backup-schedule": {"atProvider": obj{"manifest": obj{"status": obj{
 		"lastBackupTime": "2026-05-04T04:00:00Z",
 	}}}},
@@ -70,6 +74,13 @@ func settledExcept(closed string, closedStatus obj) list {
 		out = append(out, fullObserved(key, obj{"spec": settledSpec(key), "status": status}))
 	}
 	return out
+}
+
+// settledWithout is settled, but for the resource missing.
+func settledWithout(missing string) list {
+	return slices.DeleteFunc(settled(), func(r any) bool {
+		return r.(obj)["metadata"].(obj)["annotations"].(obj)[resourceName] == missing
+	})
 }
 
 // settledSpec is the spec that the function gave the resource.
@@ -151,6 +162,7 @@ const (
 var onceSettled = map[string][]option{
 	"uxp-release":            {withUXPArgs(vpaArg, knativeArg)},
 	"upbound-runtime-config": {withCapabilities("ProviderVPA", "FunctionKnativeRuntime")},
+	"backup-restore":         {withSpec("managementPolicies", list{"Observe"})}, // done: never again
 }
 
 // allOnceSettled expects every resource whole, as it is once everything is there. The release failed, if there is one,
@@ -196,11 +208,12 @@ func allWithout(missing ...string) []string {
 	})
 }
 
-// What waits for its first creation: for a release, the license or the address.
+// What waits for its first creation: for a release, the license or the address. The Restore also waits for what gives
+// UXP's controller access to the backup.
 var (
 	behindUXP = []string{
-		"backup-identity", "backup-wi-binding", "backup-bucket-role", "backup-sa", "controller-restart",
-		"backup-restore",
+		"backup-identity", "backup-wi-binding", "backup-bucket-role", "backup-source-role", "backup-sa",
+		"controller-restart",
 	}
 	behindEnvoyGateway    = []string{"envoy-proxy-config", "gateway-class", "argocd-gateway", "argocd-httproute"}
 	behindKnativeOperator = []string{"knative-serving-ns", "knative-serving-cr"}
@@ -211,7 +224,7 @@ var (
 
 	atFirst = allWithout(slices.Concat(
 		behindUXP, behindEnvoyGateway, behindCertManager, behindArgoCD, behindLicense, behindAddress,
-		[]string{"upbound-runtime-config"},
+		[]string{"upbound-runtime-config", "backup-restore"},
 	)...)
 )
 
@@ -268,7 +281,7 @@ var (
 			"serviceAccountEmail": fullObservedEmail,
 			"lastBackupTime":      "2026-05-04T04:00:00Z",
 		},
-		"resources": obj{"total": 51, "synced": 51, "ready": 51, "syncedAndReady": 51},
+		"resources": obj{"total": 53, "synced": 53, "ready": 53, "syncedAndReady": 53},
 		"nodes":     obj{"machineType": "n2-standard-8", "currentMachineType": "n2-standard-8"},
 		"k8gb":      merge(delegation, coreDNSEndpoint),
 		"conditions": list{obj{
@@ -280,8 +293,8 @@ var (
 	})
 	// Settled, but for one resource.
 	oneNotReady = merge(settledStatus, obj{
-		"resources":  obj{"total": 51, "synced": 51, "ready": 50, "syncedAndReady": 50},
-		"conditions": waiting(50, 51),
+		"resources":  obj{"total": 53, "synced": 53, "ready": 52, "syncedAndReady": 52},
+		"conditions": waiting(52, 53),
 	})
 )
 
@@ -325,6 +338,9 @@ func fullCases() []testCase {
 			list{composesFull(fullResources.keys, "True", settledStatus)},
 			allOnceSettled("")...,
 		)),
+
+		// The Restore is the last to come.
+		fullCase("full-restores", settledWithout("backup-restore"), list{whole("backup-restore")}),
 
 		releaseFailed("full-uxp-failed", "uxp-release"),
 		releaseFailed("full-envoy-gateway-failed", "envoy-gateway-release"),
@@ -371,8 +387,8 @@ func switchedOff() testCase {
 	return c
 }
 
-// gatesOpen has every resource, whole. Only what opens the gates is observed, so that the other names are the
-// function's. Knative Serving isn't there yet, so UXP doesn't use it.
+// gatesOpen has every resource but the Restore, whole. Only what opens the gates is observed, so that the other names are
+// the function's. Knative Serving isn't there yet, so UXP doesn't use it.
 func gatesOpen() testCase {
 	var observed list
 	for _, key := range gates {
@@ -382,7 +398,7 @@ func gatesOpen() testCase {
 
 	return fullCase("full-gates-open", observed, append(
 		list{
-			composesFull(fullResources.keys, "False", merge(firstStatus, obj{
+			composesFull(allWithout("backup-restore"), "False", merge(firstStatus, obj{
 				"uxp":        uxpStatus(true),
 				"resources":  obj{"total": 8, "synced": 0, "ready": 1, "syncedAndReady": 0},
 				"k8gb":       delegation,
@@ -390,6 +406,6 @@ func gatesOpen() testCase {
 			})),
 			whole("uxp-release", withUXPArgs(vpaArg), markedReady),
 		},
-		wholeOf(allWithout("uxp-release"), gates)...,
+		wholeOf(allWithout("uxp-release", "backup-restore"), gates)...,
 	))
 }

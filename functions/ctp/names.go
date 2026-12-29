@@ -42,8 +42,11 @@ const (
 	keyBackupWorkloadIdentity resource.Name = "backup-wi-binding"
 	keyBackupBucketRole       resource.Name = "backup-bucket-role"
 	keyBackupServiceAccount   resource.Name = "backup-sa"
+	keyBackupSourceRole       resource.Name = "backup-source-role"
 	keyControllerRestart      resource.Name = "controller-restart"
-	keyBackupRestore          resource.Name = "backup-restore"
+
+	keyBackupSourceConfig resource.Name = "backup-source-config"
+	keyBackupRestore      resource.Name = "backup-restore"
 
 	keyLicenseSecret resource.Name = "uxp-license-secret"
 	keyLicense       resource.Name = "uxp-license"
@@ -104,8 +107,11 @@ var identities = map[resource.Name]struct{ apiVersion, kind, suffix string }{
 	keyBackupWorkloadIdentity: {cloudPlatformAPI, "ServiceAccountIAMMember", "-backup-wi-binding"},
 	keyBackupBucketRole:       {storageAPI, "BucketIAMMember", "-backup-bucket-role"},
 	keyBackupServiceAccount:   {kubernetesAPI, "Object", "-backup-sa"},
+	keyBackupSourceRole:       {storageAPI, "BucketIAMMember", "-backup-source-role"},
 	keyControllerRestart:      {kubernetesAPI, "Object", "-controller-restart"},
-	keyBackupRestore:          {kubernetesAPI, "Object", "-backup-restore"},
+
+	keyBackupSourceConfig: {kubernetesAPI, "Object", "-backup-source-config"},
+	keyBackupRestore:      {kubernetesAPI, "Object", "-backup-restore"},
 
 	keyLicenseSecret: {kubernetesAPI, "Object", "-uxp-license-secret"},
 	keyLicense:       {kubernetesAPI, "Object", "-uxp-license"},

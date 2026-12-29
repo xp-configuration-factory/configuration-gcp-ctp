@@ -63,6 +63,20 @@ type argoCDParameters struct {
 // secretRef names a Secret of the management cluster.
 type secretRef struct{ name, namespace string }
 
+// restores reports whether the control plane starts from an earlier backup.
+func (b backupParameters) restores() bool {
+	return b.enabled && b.restoreBucket != "" && b.restoreName != ""
+}
+
+// foreignSource is the bucket to restore from when it isn't the control plane's
+// own, or empty.
+func (b backupParameters) foreignSource() string {
+	if !b.restores() || b.restoreBucket == b.bucket {
+		return ""
+	}
+	return b.restoreBucket
+}
+
 func parseParameters(in *gcpv1alpha1.ControlPlaneSpecParameters) *parameters {
 	nodes := ptr.Deref(in.Nodes, gcpv1alpha1.ControlPlaneSpecParametersNodes{})
 	p := &parameters{

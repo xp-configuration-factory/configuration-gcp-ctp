@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 func backupCases() []testCase {
 	return []testCase{
 		{
@@ -37,7 +39,162 @@ func backupCases() []testCase {
 		// It begins with a letter, and the letter counts.
 		backupAccount("backup-account-of-an-id-with-a-digit-first",
 			"1st-platform-eu-west-one", "g1st-platform-eu-west-o-backup"),
+
+		// Without installFrom UXP has its own bucket, and nothing else.
+		{
+			name:     "backup-own-bucket-only",
+			xr:       xr(obj{"backup": backupOn}),
+			observed: withBackupAccess(),
+			expected: list{composesBackup()},
+		},
+
+		// The backup of another control plane. Its bucket gets a BackupConfig of its own, and UXP may only read it. The
+		// Restore waits until it can.
+		{
+			name:     "with-install-from",
+			xr:       xr(obj{"backup": installFrom}),
+			observed: withBackupAccess("backup-source-role"),
+			expected: list{
+				expect(objectType, "test-cp-backup-config", manifest(obj{"spec": obj{"objectStorage": obj{"bucket": "mybackup001"}}})),
+				expect(objectType, "test-cp-backup-source-config", manifest(exact(sourceConfig).(obj))),
+				expect(bucketMemberType, "test-cp-backup-bucket-role", forProvider(exact(obj{
+					"bucketRef": obj{"name": "mybackup001"},
+					"role":      "roles/storage.objectAdmin",
+					"member":    "serviceAccount:test-cp-backup@my-project.iam.gserviceaccount.com",
+				}).(obj))),
+				expect(bucketMemberType, "test-cp-backup-source-role", forProvider(exact(obj{
+					"bucket": "oldbackup001",
+					"role":   "roles/storage.objectViewer",
+					"member": "serviceAccount:test-cp-backup@my-project.iam.gserviceaccount.com",
+				}).(obj))),
+				composesBackup(sourceConfigRef, sourceRoleRef),
+			},
+		},
+
+		// Nothing updates the Restore or deletes it with its Object.
+		{
+			name:     "install-from-restores",
+			xr:       xr(obj{"backup": installFrom}),
+			observed: withBackupAccess(),
+			expected: list{
+				expect(objectType, "test-cp-backup-restore", merge(
+					obj{"managementPolicies": list{"Observe", "Create"}},
+					manifest(exact(restoreOf("test-cp-backup-source", "old-cp-backup-002")).(obj)),
+				)),
+				composesBackup(sourceConfigRef, sourceRoleRef, restoreRef),
+			},
+		},
+
+		// The backup is in the control plane's own bucket, which it can read already.
+		{
+			name: "install-from-own-bucket",
+			xr: xr(obj{"backup": merge(backupOn, obj{
+				"installFrom": obj{"location": "mybackup001", "name": "lost-cp-backup-007"},
+			})}),
+			observed: withBackupAccess(),
+			expected: list{
+				expect(objectType, "test-cp-backup-restore",
+					manifest(exact(restoreOf("test-cp-backup", "lost-cp-backup-007")).(obj))),
+				composesBackup(restoreRef),
+			},
+		},
+
+		// Restored. From here on the Object only watches, also when UXP's release fails for a while.
+		{
+			name: "install-from-restored",
+			xr:   xr(obj{"backup": installFrom}),
+			observed: list{
+				observed(releaseType, "test-cp-uxp", "uxp-release", obj{"status": obj{"atProvider": obj{"state": "failed"}}}),
+				observed(objectType, "test-cp-backup-restore", "backup-restore", obj{
+					"spec":   obj{"managementPolicies": list{"Observe", "Create"}},
+					"status": obj{"atProvider": obj{"manifest": obj{"status": obj{"phase": "Completed"}}}},
+				}),
+			},
+			expected: list{expect(objectType, "test-cp-backup-restore", obj{"managementPolicies": list{"Observe"}})},
+		},
+
+		// Someone deleted the finished Restore in the cluster. Another one would put the old state back.
+		{
+			name: "install-from-restore-deleted",
+			xr:   xr(obj{"backup": installFrom}),
+			observed: append(withBackupAccess(), observed(objectType, "test-cp-backup-restore", "backup-restore",
+				obj{"spec": obj{"managementPolicies": list{"Observe"}}})),
+			expected: list{expect(objectType, "test-cp-backup-restore", obj{"managementPolicies": list{"Observe"}})},
+		},
 	}
+}
+
+// installFrom restores from another bucket than the control plane's own.
+var installFrom = merge(backupOn, obj{
+	"installFrom": obj{"location": "oldbackup001", "name": "old-cp-backup-002"},
+})
+
+var sourceConfig = obj{
+	"apiVersion": "admin.uxp.upbound.io/v1beta1",
+	"kind":       "BackupConfig",
+	"metadata":   obj{"name": "test-cp-backup-source"},
+	"spec": obj{"objectStorage": obj{
+		"provider":    "GCP",
+		"bucket":      "oldbackup001",
+		"credentials": obj{"source": "InjectedIdentity"},
+	}},
+}
+
+func restoreOf(config, backup string) obj {
+	return obj{
+		"apiVersion": "admin.uxp.upbound.io/v1beta1",
+		"kind":       "Restore",
+		"metadata":   obj{"name": "test-cp-restore"},
+		"spec":       obj{"configRef": obj{"name": config}, "backupName": backup},
+	}
+}
+
+var (
+	sourceConfigRef = ref{objectType, "test-cp-backup-source-config"}
+	sourceRoleRef   = ref{bucketMemberType, "test-cp-backup-source-role"}
+	restoreRef      = ref{objectType, "test-cp-backup-restore"}
+)
+
+// withBackupAccess is a control plane whose UXP can read its own bucket and the one to restore from, but for the
+// resources unready. The XR decides which of these are composed.
+func withBackupAccess(unready ...string) list {
+	out := list{observed(releaseType, "test-cp-uxp", "uxp-release", obj{
+		"spec":   forProvider(uxpManagerValues(obj{"customAnnotations": actsAs("test-cp-backup@my-project.iam.gserviceaccount.com")})),
+		"status": deployed,
+	})}
+	for _, r := range []struct {
+		key string
+		ref ref
+	}{
+		{"backup-config", ref{objectType, "test-cp-backup-config"}},
+		{"backup-identity", ref{serviceAccountType, "test-cp-backup-identity"}},
+		{"backup-wi-binding", ref{serviceAccountMemberType, "test-cp-backup-wi-binding"}},
+		{"backup-bucket-role", ref{bucketMemberType, "test-cp-backup-bucket-role"}},
+		{"backup-source-config", sourceConfigRef},
+		{"backup-source-role", sourceRoleRef},
+	} {
+		condition := isReady()
+		if slices.Contains(unready, r.key) {
+			condition = notReady()
+		}
+		out = append(out, observed(r.ref.resourceType, r.ref.name, r.key, obj{"status": obj{"conditions": list{condition}}}))
+	}
+	return out
+}
+
+// composesBackup expects the XR to compose the smallest control plane, its backup with access to the bucket, and more.
+func composesBackup(more ...ref) obj {
+	return expectXR(composes(smallestAnd(append([]ref{
+		{bucketType, "mybackup001"},
+		{objectType, "test-cp-backup-config"},
+		{objectType, "test-cp-backup-rbac"},
+		{objectType, "test-cp-backup-rbac-binding"},
+		{serviceAccountType, "test-cp-backup-identity"},
+		{serviceAccountMemberType, "test-cp-backup-wi-binding"},
+		{bucketMemberType, "test-cp-backup-bucket-role"},
+		{objectType, "test-cp-backup-sa"},
+		{objectType, "test-cp-controller-restart"},
+	}, more...)...)...))
 }
 
 // backupAccount expects the backup's service account of a ControlPlane with this id, everywhere it is named. UXP is

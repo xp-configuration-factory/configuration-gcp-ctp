@@ -148,18 +148,29 @@ spec:
                         type: object
                         description: >-
                           Restore UXP state from an existing backup during initial provisioning.
-                          Applied once at bootstrap — ignored on subsequent reconciles.
+                          Applied once — ignored on subsequent reconciles. The restore overwrites
+                          what is in the control plane, so don't add this to one that is in use.
                           Use this when changing node machine types: provision a new ControlPlane
                           with the desired machineType and set installFrom to restore state from
-                          the existing control plane's backup.
+                          the existing control plane's backup. Needs backup.enabled, and a UXP
+                          license that includes backup and restore.
                         properties:
                           location:
                             type: string
-                            description: GCS bucket name containing the source backup.
+                            description: >-
+                              GCS bucket name containing the source backup, in any project. The
+                              control plane gets read access to it, and no more than that unless it
+                              is backup.location as well. The credentials of the ProviderConfig have
+                              to be allowed to change the bucket's IAM policy.
                             pattern: '^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$'
                           name:
                             type: string
-                            description: Name of the backup to restore from (e.g. "my-backup-002").
+                            description: >-
+                              Name of the backup to restore from, as in status.backupDirectory of the
+                              Backup: its name and the time it ran (e.g.
+                              "my-backup--20260504-040000"). Without the time UXP restores the
+                              latest one of that name, which can be an incomplete one after an
+                              earlier restore.
                         required:
                         - location
                         - name

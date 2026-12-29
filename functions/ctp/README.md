@@ -13,7 +13,7 @@ plane and the XR's status.
 | `names.go` | composition resource name, kind and `metadata.name` of every resource |
 | `models.go` | what the components share: a Helm release, an object in the cluster, the ProviderConfigs |
 | `network.go`, `cluster.go`, `uxp.go`, `certmanager.go` | what every control plane has |
-| `backup.go`, `backupaccess.go`, `license.go`, `licenseguard.go`, `podautoscaler.go`, `knative.go`, `runtimeconfig.go` | the options of UXP |
+| `backup.go`, `backupaccess.go`, `restore.go`, `license.go`, `licenseguard.go`, `podautoscaler.go`, `knative.go`, `runtimeconfig.go` | the options of UXP |
 | `envoygateway.go`, `k8gb.go`, `argocd.go` | the add-ons that serve traffic, and what they share |
 | `usages.go` | the order of deletion |
 | `charts.go` | the versions of the Helm charts |
@@ -30,6 +30,8 @@ A component depends only on the input, never on another component, so the order 
   that is gone, it takes from its own observed spec. Only the user's switch removes it.
 - An `Object` that patches what a Helm release installed is `patched` (`models.go`): without `Delete` in its policies, or it would
   delete that when it goes.
+- A restore overwrites what is in the cluster, so it happens once. The `Object` of the `Restore` may create it, and only observes
+  once there was one (`restore.go`).
 - The id of the backup's Google service account (`backupAccountID` in `params.go`) has to stay the same for the same
   `spec.parameters.id`. Another id is another account, and the backups lose their access.
 - `status.controlplane.license` is also an input: the other `ControlPlane`s read it to decide whose license a Secret is.

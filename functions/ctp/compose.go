@@ -91,6 +91,7 @@ func defaultComponents() []component {
 		argoCD{},
 		backup{},
 		backupAccess{},
+		restore{},
 		license{},
 		podAutoscaler{},
 		knative{},

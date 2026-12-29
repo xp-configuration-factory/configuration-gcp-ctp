@@ -1,6 +1,6 @@
 package main
 
-// Everything that the XR with every add-on on composes: 51 resources, each written out whole with its name, annotations
+// Everything that the XR with every add-on on composes: 53 resources, each written out whole with its name, annotations
 // and spec. The cases that render it are in full.go.
 
 import "fmt"
@@ -159,8 +159,8 @@ func composeFull() *catalog {
 	addK8gb(c)
 	addArgoCD(c)
 	addUsages(c)
-	if len(c.keys) != 51 {
-		panic(fmt.Sprintf("%d resources, not 51", len(c.keys)))
+	if len(c.keys) != 53 {
+		panic(fmt.Sprintf("%d resources, not 53", len(c.keys)))
 	}
 	return c
 }
@@ -250,20 +250,23 @@ func addBackup(c *catalog) {
 		"apiVersion": "admin.uxp.upbound.io/v1beta1",
 		"kind":       "Restore",
 		"metadata":   obj{"name": "my-ctp-restore"},
-		"spec": obj{
-			"backupRef": obj{"name": "old-ctp-042"},
-			"backupLocation": obj{
-				"provider":    "GCP",
-				"bucket":      "old-ctp-backups",
-				"credentials": obj{"source": "InjectedIdentity"},
-			},
-		},
+		"spec":       obj{"configRef": obj{"name": "my-ctp-backup-source"}, "backupName": "old-ctp-042"},
+	}, withSpec("managementPolicies", list{"Observe", "Create"}))
+	c.inCluster("backup-source-config", "my-ctp-backup-source-config", obj{
+		"apiVersion": "admin.uxp.upbound.io/v1beta1",
+		"kind":       "BackupConfig",
+		"metadata":   obj{"name": "my-ctp-backup-source"},
+		"spec": obj{"objectStorage": obj{
+			"provider":    "GCP",
+			"bucket":      "old-ctp-backups",
+			"credentials": obj{"source": "InjectedIdentity"},
+		}},
 	})
 }
 
 const fullBackupEmail = "my-ctp-backup@platform-prod.iam.gserviceaccount.com"
 
-// UXP's access to the bucket, through GKE Workload Identity.
+// UXP's access to the bucket and to the one it restores from, through GKE Workload Identity.
 func addBackupAccess(c *catalog) {
 	c.inGCP("backup-identity", ref{serviceAccountType, "my-ctp-backup-identity"}, obj{
 		"project":     "platform-prod",
@@ -278,6 +281,12 @@ func addBackupAccess(c *catalog) {
 		"bucketRef": obj{"name": "my-ctp-backups"},
 		"role":      "roles/storage.objectAdmin",
 		"member":    "serviceAccount:" + fullBackupEmail,
+	})
+	// By name: the bucket belongs to another control plane. It is only read.
+	c.inGCP("backup-source-role", ref{bucketMemberType, "my-ctp-backup-source-role"}, obj{
+		"bucket": "old-ctp-backups",
+		"role":   "roles/storage.objectViewer",
+		"member": "serviceAccount:" + fullBackupEmail,
 	})
 	// Both patch what the chart of UXP installed, so neither may delete it.
 	neverDeleted := withSpec("managementPolicies", list{"Observe", "Create", "Update", "LateInitialize"})

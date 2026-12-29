@@ -5,6 +5,7 @@ import (
 
 	"github.com/crossplane/function-sdk-go/resource"
 
+	kubernetesv1alpha1 "dev.upbound.io/models/io/crossplane/m/kubernetes/v1alpha1"
 	storagev1beta1 "dev.upbound.io/models/io/upbound/m/gcp/storage/v1beta1"
 )
 
@@ -20,13 +21,8 @@ func (backup) Build(in *input) (built, error) {
 		return built{}, nil
 	}
 	models := map[resource.Name]any{
-		keyBackupBucket: backupBucket(in),
-		keyBackupConfig: object(in, map[string]any{
-			"apiVersion": backupAPI,
-			"kind":       "BackupConfig",
-			"metadata":   map[string]any{"name": backupConfigName(in)},
-			"spec":       map[string]any{"objectStorage": backupStorage(in.backup.bucket)},
-		}),
+		keyBackupBucket:      backupBucket(in),
+		keyBackupConfig:      backupConfig(in, backupConfigName(in), in.backup.bucket),
 		keyBackupRBAC:        object(in, storeConfigsRole()),
 		keyBackupRBACBinding: object(in, storeConfigsRoleBinding()),
 	}
@@ -70,14 +66,21 @@ func backupBucket(in *input) *storagev1beta1.Bucket {
 	}
 }
 
-// backupStorage is a bucket the way UXP names it. InjectedIdentity is the Google
+// backupConfig tells UXP where a bucket is. InjectedIdentity is the Google
 // service account of UXP's controller.
-func backupStorage(bucket string) map[string]any {
-	return map[string]any{
-		"provider":    "GCP",
-		"bucket":      bucket,
-		"credentials": map[string]any{"source": "InjectedIdentity"},
-	}
+func backupConfig(in *input, name, bucket string) *kubernetesv1alpha1.Object {
+	return object(in, map[string]any{
+		"apiVersion": backupAPI,
+		"kind":       "BackupConfig",
+		"metadata":   map[string]any{"name": name},
+		"spec": map[string]any{
+			"objectStorage": map[string]any{
+				"provider":    "GCP",
+				"bucket":      bucket,
+				"credentials": map[string]any{"source": "InjectedIdentity"},
+			},
+		},
+	})
 }
 
 const storeConfigsRoleName = "upbound-backup-storeconfigs"

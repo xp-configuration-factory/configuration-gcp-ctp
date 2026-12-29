@@ -11,9 +11,9 @@ import (
 	storagev1beta1 "dev.upbound.io/models/io/upbound/m/gcp/storage/v1beta1"
 )
 
-// backupAccess gives UXP's controller access to the bucket of its backups: a
-// Google service account that its Kubernetes service account acts as, through GKE
-// Workload Identity. It also restores a backup, which needs that access.
+// backupAccess gives UXP's controller access to the bucket of its backups, and to
+// the one it restores from: a Google service account that its Kubernetes service
+// account acts as, through GKE Workload Identity.
 //
 // The names of the account and of the workload identity pool follow from the
 // parameters, so nothing here waits for what GCP reports.
@@ -47,16 +47,9 @@ func (backupAccess) Build(in *input) (built, error) {
 				},
 			},
 		},
-		keyBackupBucketRole: &storagev1beta1.BucketIAMMember{
-			Spec: &storagev1beta1.BucketIAMMemberSpec{
-				ProviderConfigRef: gcpProviderConfig[storagev1beta1.BucketIAMMemberSpecProviderConfigRef](in),
-				ForProvider: &storagev1beta1.BucketIAMMemberSpecForProvider{
-					BucketRef: &storagev1beta1.BucketIAMMemberSpecForProviderBucketRef{Name: ptr.To(in.backup.bucket)},
-					Role:      ptr.To("roles/storage.objectAdmin"),
-					Member:    ptr.To("serviceAccount:" + in.backupAccountEmail()),
-				},
-			},
-		},
+		keyBackupBucketRole: bucketRole(in, "roles/storage.objectAdmin", &storagev1beta1.BucketIAMMemberSpecForProvider{
+			BucketRef: &storagev1beta1.BucketIAMMemberSpecForProviderBucketRef{Name: ptr.To(in.backup.bucket)},
+		}),
 		// These two patch what the chart of UXP installed. Neither is needed any
 		// more: the values of uxp-release give the controller its Google service
 		// account and replace its pod, which the second never did. They stay
@@ -82,20 +75,29 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		}),
 	}
-	if in.backup.restoreBucket != "" && in.backup.restoreName != "" {
-		models[keyBackupRestore] = object(in, map[string]any{
-			"apiVersion": backupAPI,
-			"kind":       "Restore",
-			"metadata":   map[string]any{"name": in.id + "-restore"},
-			"spec": map[string]any{
-				"backupRef":      map[string]any{"name": in.backup.restoreName},
-				"backupLocation": backupStorage(in.backup.restoreBucket),
-			},
+	if source := in.backup.foreignSource(); source != "" {
+		// By name: the bucket is no resource of this control plane. UXP lists and
+		// gets objects for a restore, and has no business writing there.
+		models[keyBackupSourceRole] = bucketRole(in, "roles/storage.objectViewer", &storagev1beta1.BucketIAMMemberSpecForProvider{
+			Bucket: ptr.To(source),
 		})
 	}
 	messages := gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
-		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupServiceAccount, keyControllerRestart,
-		keyBackupRestore)
+		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupSourceRole, keyBackupServiceAccount,
+		keyControllerRestart)
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
+}
+
+// bucketRole gives the service account of UXP's controller this role on the
+// bucket that forProvider names.
+func bucketRole(in *input, role string, forProvider *storagev1beta1.BucketIAMMemberSpecForProvider) *storagev1beta1.BucketIAMMember {
+	forProvider.Role = ptr.To(role)
+	forProvider.Member = ptr.To("serviceAccount:" + in.backupAccountEmail())
+	return &storagev1beta1.BucketIAMMember{
+		Spec: &storagev1beta1.BucketIAMMemberSpec{
+			ProviderConfigRef: gcpProviderConfig[storagev1beta1.BucketIAMMemberSpecProviderConfigRef](in),
+			ForProvider:       forProvider,
+		},
+	}
 }

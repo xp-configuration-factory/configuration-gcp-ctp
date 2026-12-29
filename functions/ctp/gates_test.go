@@ -110,9 +110,12 @@ func TestSwitchedOffIsRemoved(t *testing.T) {
 		"ArgoCDAndK8gb": {obj{"argocd": off, "k8gb": nil}, slices.Concat(argoCD, k8gb, envoyGateway), both},
 		"Backup": {obj{"backup": off}, []resource.Name{
 			keyBackupBucket, keyBackupConfig, keyBackupRBAC, keyBackupRBACBinding, keyBackupSchedule, keyBackupIdentity,
-			keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupServiceAccount, keyControllerRestart, keyBackupRestore,
+			keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupServiceAccount, keyControllerRestart,
+			keyBackupSourceConfig, keyBackupSourceRole, keyBackupRestore,
 		}, both},
-		"Restore":    {obj{"backup": with(backup, obj{"installFrom": nil})}, []resource.Name{keyBackupRestore}, both},
+		"Restore": {obj{"backup": with(backup, obj{"installFrom": nil})}, []resource.Name{
+			keyBackupSourceConfig, keyBackupSourceRole, keyBackupRestore,
+		}, both},
 		"License":    {obj{"license": nil}, []resource.Name{keyLicenseSecret, keyLicense}, both},
 		"Autoscaler": {obj{"providerVerticalPodAutoscaling": off}, autoscaler, both[1:]},
 		"Knative":    {obj{"knative": off}, knative, both[:1]},
@@ -177,8 +180,9 @@ func TestGateHoldsBackWhatIsMissing(t *testing.T) {
 		waiting  resource.Name
 		waitsFor string
 	}{
-		"BackupIdentity":    {there.but(keyUXPRelease, failed), keyBackupIdentity, "uxp-release is deployed"},
-		"BackupRestore":     {there.but(keyUXPRelease, failed), keyBackupRestore, "uxp-release is deployed"},
+		"BackupIdentity": {there.but(keyUXPRelease, failed), keyBackupIdentity, "uxp-release is deployed"},
+		"BackupRestore": {there.but(keyUXPRelease, failed), keyBackupRestore, "uxp-release is deployed with the backup's service account, " +
+			"backup-identity, backup-wi-binding, backup-source-role and backup-source-config are ready, and a requested license is installed"},
 		"GatewayClass":      {there.but(keyEnvoyGatewayRelease, failed), keyGatewayClass, "envoy-gateway-release is deployed"},
 		"ArgoCDRoute":       {there.but(keyEnvoyGatewayRelease, failed), keyArgoCDRoute, "envoy-gateway-release is deployed"},
 		"ArgoCDCertificate": {there.but(keyCertManagerRelease, failed), keyArgoCDCertificate, "certmanager-release is deployed"},

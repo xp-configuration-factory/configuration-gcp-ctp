@@ -165,6 +165,7 @@ also creates an IAM ServiceAccount and IAM policy bindings:
 | Create Network, Subnetwork, GKE Cluster/NodePool, GCS Bucket | `roles/editor` (or narrower compute/container/storage admin roles) |
 | Create the backup IAM ServiceAccount | `roles/iam.serviceAccountAdmin` |
 | Create the Workload Identity + bucket IAM bindings (`backup.enabled: yes`) | `roles/resourcemanager.projectIamAdmin` (+ bucket-level IAM) |
+| Give the new control plane read access to the bucket in `backup.installFrom.location` | `roles/storage.admin` on that bucket, also when it is in another project |
 
 `roles/editor` alone does **not** include `iam.serviceAccountAdmin` or
 `resourcemanager.projectIamAdmin`. The simplest setup grants `roles/owner`.
@@ -296,6 +297,52 @@ See `examples/controlplane/`:
 * `with-argocd.yaml` — ArgoCD (GitOps app-of-apps) enabled
 
 All require `spec.parameters.project` to be set to a real GCP project ID.
+
+### Restoring a backup
+
+> **Before upgrading:** earlier versions of this package composed a `Restore` that UXP refuses, so
+> `backup.installFrom` did nothing. Now it restores. If a `ControlPlane` that is in use has
+> `installFrom` set, **remove it before the upgrade**: otherwise the old backup overwrites what is in
+> that control plane.
+
+To change the machine type, or after losing a control plane, provision a new `ControlPlane` that
+starts from a backup of the old one:
+
+```yaml
+backup:
+  enabled: "yes"
+  location: new-control-plane-backups
+  installFrom:
+    location: old-control-plane-backups
+    name: my-backup--20260504-040000
+```
+
+- **`name`** is the run to restore: the name of its folder in the bucket, which UXP also reports in
+  the old control plane
+  (`kubectl get backups.admin.uxp.upbound.io <backup> -o jsonpath='{.status.backupDirectory}'`).
+  Without the time UXP takes the latest run of that name, which after an earlier restore
+  [can be an incomplete one](https://help.upbound.io/articles/3070632783-how-do-i-back-up-and-restore-a-crossplane-v2-control-plane-with-velero).
+- **The old control plane**, if it still runs, has to stop reconciling first. Otherwise both manage
+  the same cloud resources.
+- **UXP** has to be the same version in both control planes, with a license for
+  [backup and restore](https://docs.upbound.io/manuals/uxp/howtos/backup-and-restore/).
+- **Access to the old bucket.** The new control plane's service account gets
+  `roles/storage.objectViewer` on it: it lists and reads the backups, and can't change them (unless
+  the bucket is also its own `backup.location`). For that, the principal of the `ProviderConfig` has
+  to be allowed to change the bucket's IAM policy, for example with `roles/storage.admin` on the
+  bucket. Mind this when the bucket is in another project.
+- **It happens once.** The `Restore` is created when UXP has its service account, the access and a
+  requested license, and is never changed or replaced afterwards. A restore overwrites what is in the
+  control plane, so don't add `installFrom` to one that is in use.
+- **The result** is in the new cluster: `kubectl get restores.admin.uxp.upbound.io`. The
+  `ControlPlane` becomes Ready when the `Restore` exists, not when it has completed.
+- **If it fails at first**, that can be Google's IAM: a new role takes
+  [typically 2 minutes, potentially 7 or longer](https://cloud.google.com/iam/docs/access-change-propagation)
+  to work, and the `Restore` can be there before that. UXP tries again. If the phase stays `Failed`,
+  delete the `Restore` in the new cluster and create it again yourself, with the same name and
+  `spec`, while `installFrom` is still set. The `ControlPlane` doesn't create a second one.
+- **Once it has completed**, remove `installFrom`: that takes the access to the old bucket away and
+  leaves the `Restore` as it is.
 
 ### k8gb (global failover)
 
