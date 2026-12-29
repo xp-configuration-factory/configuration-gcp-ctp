@@ -1,5 +1,41 @@
-# GCP GKE Control Plane composition function
+# ctp
 
-The Python composition function for `configuration-gcp-ctp`. Entrypoint:
-`function.main:cli`; composition logic in `function/fn.py` (`compose`), with one
-sibling module per composed section (network, gke, uxp, backup, k8gb, argo, ...).
+The composition function of `ControlPlane`, the first step of `apis/ctp/composition.yaml`. It builds the resources of the control
+plane and the XR's status.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `fn.go` | reads the request, composes, writes the response; the only file that knows the response |
+| `input.go`, `params.go` | everything a run needs, read once: the parameters and what the observed resources report |
+| `compose.go` | the components, and how they are run |
+| `names.go` | composition resource name, kind and `metadata.name` of every resource |
+| `models.go` | what the components share: a Helm release, an object in the cluster, the ProviderConfigs |
+| `network.go`, `cluster.go`, `uxp.go`, `certmanager.go` | what every control plane has |
+| `backup.go`, `backupaccess.go`, `license.go`, `licenseguard.go`, `podautoscaler.go`, `knative.go`, `runtimeconfig.go` | the options of UXP |
+| `envoygateway.go`, `k8gb.go`, `argocd.go` | the add-ons that serve traffic, and what they share |
+| `usages.go` | the order of deletion |
+| `charts.go` | the versions of the Helm charts |
+| `status.go` | the XR's status |
+
+A component depends only on the input, never on another component, so the order they are listed in doesn't matter.
+
+## Changing it
+
+- A new resource needs an entry in `names.go`. Another composition resource name or `metadata.name` for an existing one deletes
+  the live resource and creates a new one.
+- The id of the backup's Google service account (`backupAccountID` in `params.go`) has to stay the same for the same
+  `spec.parameters.id`. Another id is another account, and the backups lose their access.
+- `status.controlplane.license` is also an input: the other `ControlPlane`s read it to decide whose license a Secret is.
+- Nothing may change from one run to the next while nothing else does. Crossplane runs the function again when a composed resource
+  changes, so a timestamp would keep it running for ever.
+
+## Testing
+
+`up project build` in the root of the project writes the Go models that the function imports. Then:
+
+```bash
+go test ./...                      # here
+up test run "tests/test-*"         # in the root: the rendered composition
+```

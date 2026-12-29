@@ -220,3 +220,6 @@ __marimo__/
 # Upbound / up CLI build artifacts
 _output/
 .up/
+
+# The function's binary, as go build writes it
+functions/ctp/ctp
