@@ -227,8 +227,10 @@ spec:
                   knative:
                     type: object
                     description: >-
-                      Enable Knative scale-to-zero for UXP functions. When enabled, cert-manager and
-                      Knative Serving are installed automatically on the GKE cluster. Needs a Standard or higher license.
+                      Enable Knative scale-to-zero for UXP functions. When enabled, Knative Serving is
+                      installed automatically on the GKE cluster, once the license is ready if one is
+                      set; cert-manager, which it needs, is always installed. Needs a Standard or
+                      higher license.
                     properties:
                       enabled:
                         type: string
@@ -335,10 +337,15 @@ spec:
                           is installed.
                         type: string
                       ready:
-                        description: True when the UXP Helm Release is Ready (all UXP pods running).
+                        description: >-
+                          True while the state of the UXP Helm release is "deployed". Neither the
+                          Ready condition of the Release nor the UXP pods are looked at, so it can be
+                          true while one of them is not ready.
                         type: boolean
                   backup:
-                    description: Backup status — populated once the GKE cluster is ready and backup is enabled.
+                    description: >-
+                      Backup status. It is there as soon as backup is enabled, also before the GKE
+                      cluster exists, and doesn't say that a backup has been taken.
                     type: object
                     properties:
                       enabled:
@@ -350,7 +357,10 @@ spec:
                           already when the location was taken out. Missing without either.
                         type: string
                       serviceAccountEmail:
-                        description: Email of the Google ServiceAccount created for the UXP backup controller.
+                        description: >-
+                          Email of the Google service account that UXP uses for its backups. It is
+                          derived from id and project until the account reports it, so it is there
+                          before the account exists.
                         type: string
                       lastBackupTime:
                         description: Timestamp of the most recent scheduled backup run, sourced from BackupSchedule status.
@@ -423,8 +433,9 @@ spec:
                         type: string
                       currentMachineType:
                         description: >-
-                          Currently running machine type observed from GCP. Differs
-                          from machineType when a change was attempted — see the
+                          Machine type of the node pool as the composed GKE reports it: the
+                          requested type until the node pool is observed, then the one observed
+                          from GCP. Differs from machineType when a change was attempted — see the
                           NodePoolMachineTypeImmutable condition for remediation guidance.
                         type: string
                   license:
