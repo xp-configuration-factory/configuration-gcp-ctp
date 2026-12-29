@@ -31,6 +31,29 @@ func backupCases() []testCase {
 			},
 		},
 
+		// UXP's own Backup, BackupSchedule and Restore objects can run again in the control plane that is restored
+		// from a backup that has them.
+		{
+			name: "with-schedule",
+			xr:   xr(obj{"backup": merge(backupOn, obj{"schedule": "@daily"})}),
+			expected: list{
+				expect(objectType, "test-cp-backup-schedule", manifest(exact(obj{
+					"apiVersion": "admin.uxp.upbound.io/v1beta1",
+					"kind":       "BackupSchedule",
+					"metadata":   obj{"name": "test-cp-schedule"},
+					"spec": obj{
+						"schedule":  "@daily",
+						"configRef": obj{"name": "test-cp-backup"},
+						"excludedResources": list{
+							"backups.admin.uxp.upbound.io",
+							"backupschedules.admin.uxp.upbound.io",
+							"restores.admin.uxp.upbound.io",
+						},
+					},
+				}).(obj))),
+			},
+		},
+
 		// The account id has at most 30 characters, 7 of them the suffix. A cut that ends in a "-" loses it. A dot
 		// becomes a "-"; other characters that need replacing, and upper case, can't be in an id, since no composed
 		// resource could have it in its name.
