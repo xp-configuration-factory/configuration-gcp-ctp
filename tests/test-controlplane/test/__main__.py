@@ -5,9 +5,10 @@ from models.io.k8s.apimachinery.pkg.apis.meta import v1 as k8s
 from models.io.upbound.dev.meta.compositiontest import v1alpha1 as compositiontest
 
 from test._cases import CASES
+from test._full import CASES as FULL_CASES
 
 items = []
-for case in CASES:
+for case in CASES + FULL_CASES:
     test = compositiontest.CompositionTest(
         metadata=k8s.ObjectMeta(name=case["name"]),
         spec=compositiontest.Spec(**case["spec"]),
