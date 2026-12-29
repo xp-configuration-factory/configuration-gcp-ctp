@@ -13,14 +13,12 @@ spec:
   - functionRef:
       name: upbound-configuration-gcp-ctpctp
     step: ctp
-  # function-auto-ready aggregates each composed resource's readiness into the
-  # composite Ready condition. For Helm Releases that hit the provider-helm
-  # v1.2.2 stale-Ready bug (Release reaches state=deployed but Ready stays
-  # Unavailable), our Python composition function adds readiness annotations
-  # when atProvider.state=="deployed", which gets translated into a ReadyTrue
-  # decision in the gRPC response. function-auto-ready respects that explicit
-  # decision and skips its built-in Ready-condition check for those resources,
-  # sidestepping the bug without falsifying state.
+  # The composite is Ready once every composed resource is. The ctp function
+  # leaves that decision to function-auto-ready, which goes by each resource's
+  # own Ready condition. That includes Helm Releases: ctp annotates a deployed
+  # one with crossplane.io/ready: "True", but function-auto-ready doesn't read
+  # the annotation. So a Release that provider-helm leaves at Unavailable after
+  # its chart is deployed (seen with v1.2.2) holds the composite back.
   - functionRef:
       name: crossplane-contrib-function-auto-ready
     step: auto-ready

@@ -1,25 +1,26 @@
 # configuration-gcp-ctp
 
-GCP analog of `configuration-azure-ctp` (the most advanced, least-buggy
-sibling in this family — this package was ported from it, not from AWS).
-Provisions a GCP GKE cluster configured as an Upbound control plane, installs
-UXP, and optionally wires backup (GCS), enterprise license, provider VPA,
+Provisions a GKE cluster configured as an Upbound control plane, with UXP
+installed, and optionally wires backup (GCS), enterprise license, provider VPA,
 Knative, k8gb global failover, and ArgoCD. cert-manager is always installed.
 
-> **cert-manager** is installed unconditionally on every control plane (a free
-> dependency of Knative/k8gb/ArgoCD Ingress TLS). An **Envoy Gateway** (Gateway
-> API) data plane is installed only when k8gb or argocd is enabled; unlike the
-> retired community ingress-nginx (archived 2026-03-24) it provisions no cloud
-> load balancer until a Gateway exists.
+It has one API, `ControlPlane` (`gcp.platform.upbound.io/v1alpha1`), implemented
+with a Go composition function ([`functions/ctp`](functions/ctp)). It is the GCP
+analog of `configuration-azure-ctp`, from which it was ported.
+
+> **cert-manager** is installed unconditionally on every control plane: Knative
+> needs it, and ArgoCD for the certificate of its UI. An **Envoy Gateway**
+> (Gateway API) data plane is installed only when k8gb or argocd is enabled; it
+> provisions no cloud load balancer until a Gateway exists.
 
 Translation of Azure → GCP concepts:
 
 | Azure                                                       | GCP                                                         |
 | ----------------------------------------------------------- | ----------------------------------------------------------- |
-| ResourceGroup                                               | *(none — resources are scoped to a `project` parameter)*    |
+| ResourceGroup                                               | *(none — resources are scoped to a project)*                |
 | VirtualNetwork + Subnet                                     | compute Network + Subnetwork (VPC-native, secondary ranges) |
-| AKS KubernetesCluster + inline defaultNodePool              | GKE container Cluster + standalone container NodePool        |
-| `location`                                                  | `location` (region → regional GKE cluster)                  |
+| AKS KubernetesCluster + inline defaultNodePool              | GKE container Cluster + separate container NodePool         |
+| `location`                                                  | `location` (a region: the GKE cluster is regional)          |
 | `vmSize` (Standard_D2s_v3)                                  | `machineType` (e2-standard-2)                               |
 | Workload Identity (UserAssignedIdentity + FederatedIdentityCredential + RoleAssignment) | GKE Workload Identity (IAM ServiceAccount + ServiceAccountIAMMember + BucketIAMMember) |
 | `azure.workload.identity/client-id` SA anno                 | `iam.gke.io/gcp-service-account` SA anno                    |
@@ -27,86 +28,77 @@ Translation of Azure → GCP concepts:
 | backup.location `<account>/<container>`                     | backup.location `<bucket>` (single global name)             |
 | OIDC issuer URL read from cluster status                    | *(none — workload pool is the deterministic `<project>.svc.id.goog`)* |
 
+## What a ControlPlane composes
+
+* **The network and the GKE cluster**, as the XRs `Network` and `GKE`
+  (`gcp.platform.upbound.io/v1alpha1`) of `configuration-gcp-network` and
+  `configuration-gcp-gke`. Those own the compute and container resources, the
+  nodes' Google ServiceAccount, and the Helm and Kubernetes `ProviderConfig`s
+  through which everything else is installed in the cluster.
+* **What runs in the cluster**, as Helm `Release`s and provider-kubernetes
+  `Object`s.
+* **GCP resources of its own**: for a backup the `Bucket`, a `ServiceAccount`, a
+  `ServiceAccountIAMMember` and the `BucketIAMMember`s, for k8gb an `Address`.
+* **`Usage`s** that order the deletion: what runs in the cluster goes before the
+  cluster, and the cluster before the network.
+
 ## Key GCP differences from the Azure sibling
 
-* **`project` is a required parameter.** GCP has no ResourceGroup; every
-  resource is scoped to a project. `forProvider.project` is set on the
-  Network, Subnetwork, Cluster, NodePool, Bucket, and IAM ServiceAccount.
+* **`project` is a required parameter, and has to be the project of the
+  `ProviderConfig`.** GCP has no ResourceGroup; every resource is scoped to a
+  project. The Network, Subnetwork, Cluster, NodePool, the nodes' ServiceAccount
+  and the reserved address of k8gb are created in the `spec.projectID` of the
+  `ProviderConfig`. `spec.parameters.project` is set on the backup's Bucket and
+  ServiceAccount and on the IAM role binding of the nodes' ServiceAccount, and it
+  names the Workload Identity pool.
 * **Workload Identity needs no OIDC-issuer read.** The GKE workload pool is
-  deterministic (`<project>.svc.id.goog`), so there is no observe-only cluster
-  and no `FederatedIdentityCredential`. The KSA→GSA binding is a
+  deterministic (`<project>.svc.id.goog`), so there is no
+  `FederatedIdentityCredential`. The KSA→GSA binding is a
   `ServiceAccountIAMMember` with `roles/iam.workloadIdentityUser`; the GSA gets
-  `roles/storage.objectAdmin` on the bucket via a `BucketIAMMember`.
-* **The worker node pool is a standalone managed resource.** The cluster is
-  created with `removeDefaultNodePool: true` + `initialNodeCount: 1` (the
-  idiomatic upjet/Terraform GKE pattern), and a separate `container.NodePool`
-  holds the real workers. The node pool runs `workloadMetadataConfig.mode:
-  GKE_METADATA` so Workload Identity functions.
-* **`deletionProtection: false`** is set on the cluster (upjet GKE clusters
-  default it to true, which blocks deletion).
-
-The cross-cutting UXP fixes that the Azure sibling discovered (License CR
-apiVersion/name/secret field path, UpboundRuntimeConfig apiVersion,
-cert-manager namespace creation, knative-serving namespace, provider-helm
-stale-Ready workaround, knative-operator install-once policy) are inherited
-verbatim — `licensing.py`, `runtime_config.py`, `knative.py`, and `uxp.py` are
-byte-for-byte copies of the Azure modules.
-
-## ⚠️ Validation status — shapes derived from documented conventions
-
-This package was authored from documented provider-gcp conventions, **not**
-from a local CRD schema cache (Claude has no GCP credentials and could not
-introspect the installed CRDs). The following are the highest-risk areas to
-verify with `up project build` and a real E2E run before trusting them:
-
-* **Composed child XRs, not raw container/compute MRs.** The GKE cluster and its
-  network are composed as the `GKE` and `Network` XRs
-  (`gcp.platform.upbound.io/v1alpha1`) from `configuration-gcp-gke` /
-  `configuration-gcp-network`; those child configurations own the underlying
-  `container`/`compute` managed resources, so this package references no
-  `container.gcp.m.upbound.io` / `compute.gcp.m.upbound.io` MR directly. Note the
-  namespaced container group serves only `v1beta1`; `v1beta2` exists solely for
-  the cluster-scoped `container.gcp.upbound.io`, so a namespaced
-  `container.gcp.m.upbound.io/v1beta2` reference is invalid.
-* **Directly-emitted MR API groups/versions (backup + workload identity).** The
-  only managed resources this package emits directly are
-  `storage.gcp.m.upbound.io/v1beta1` (Bucket, BucketIAMMember) and
-  `cloudplatform.gcp.m.upbound.io/v1beta1` (ServiceAccount,
-  ServiceAccountIAMMember). Confirm each against the installed CRD:
-
-  ```bash
-  kubectl get crd buckets.storage.gcp.m.upbound.io \
-    -o jsonpath='{.spec.versions[*].name}'
-  ```
-
-* **GKE kubeconfig delivery.** The composition writes the cluster's kubeconfig
-  to a connection secret and points the Helm/Kubernetes ProviderConfigs at the
-  `kubeconfig` key, mirroring AKS. Verify upjet-gcp's GKE Cluster actually
-  publishes a directly-usable `kubeconfig` connection detail; if it doesn't,
-  UXP install on the inner cluster will need an alternative auth path.
-* **GKE version enum.** `version` is used as the cluster's `minMasterVersion`.
-  Available versions vary by region/channel — check before pinning a default:
+  `roles/storage.objectAdmin` on the backup bucket via a `BucketIAMMember`.
+* **The workers are in a node pool of their own.** It has `nodes.count` nodes of
+  `nodes.machineType` in each zone of the region, and they are preemptible VMs,
+  which Google can stop at any time. The cluster also keeps GKE's default node
+  pool, with one more node per zone.
+* **`deletionProtection: false`** is set on the cluster, so that deleting the
+  `ControlPlane` can delete it.
+* **`version`** is the minimum version of GKE's control plane, which GKE upgrades
+  by itself. The `ControlPlane` accepts 1.32 to 1.35, but what GKE offers varies by
+  region and over time. Check before you set it:
 
   ```bash
   gcloud container get-server-config --region us-central1
   ```
 
-* **BackupConfig GCS config keys.** `objectStorage` is emitted as
-  `provider: GCS`, `bucket: <name>`, `credentials.source: InjectedIdentity`
-  (no per-account `config` block — GCS + Workload Identity uses ambient creds).
-  Confirm against thanos objstore's GCS config expectations.
-
 ## Installation
 
-TODO — push to a registry and install the Configuration package on a control
-plane.
+Add it as a dependency of an existing project:
+
+```bash
+up dependency add xpkg.upbound.io/upbound/configuration-gcp-ctp
+```
+
+Or install it directly onto a control plane that runs Crossplane v2, with a
+version from the [releases](https://github.com/upbound/configuration-gcp-ctp/releases):
+
+```yaml
+apiVersion: pkg.crossplane.io/v1
+kind: Configuration
+metadata:
+  name: configuration-gcp-ctp
+spec:
+  package: xpkg.upbound.io/upbound/configuration-gcp-ctp:<version>
+```
+
+Its dependencies are installed with it; [`upbound.yaml`](upbound.yaml) lists them
+with their versions.
 
 ### The ControlPlane is namespaced
 
-The `ControlPlane` XR is **namespaced**. Every resource it manages - the
-credentials Secret, the GCP `ProviderConfig`, the composed managed resources, and
-the connection secrets the composition writes (GKE kubeconfig `-gkecluster`, SA
-key `-sakey`, `-connection`) - lives in the XR's namespace. Choose an
+The `ControlPlane` XR is **namespaced**, and everything it composes on the
+management cluster lives in its namespace, including the connection secrets (GKE
+kubeconfig `<id>-gkecluster`, SA key `<id>-sakey`, `<id>-connection`). The GCP
+`ProviderConfig` and its credentials Secret have to be there too. Choose an
 operator-managed, RBAC-restricted namespace to keep cluster-admin kubeconfigs and
 cloud credentials out of `default`, and create it first (Crossplane does not
 create it):
@@ -125,7 +117,8 @@ The providers authenticate with a GCP `ProviderConfig` that must live in the
 **same namespace as the ControlPlane XR** (a namespaced ProviderConfig reads its
 Secret from its own namespace, and the composed managed resources resolve the
 ProviderConfig by name within their own namespace).
-See `examples/install/` for three flavors:
+[`examples/install/`](examples/install/README.md) has three flavors, and the steps
+for each:
 
 * `gcp-providerconfig-secret.yaml` — service-account key in a Secret (use this
   on local KIND / any cluster without a trusted OIDC issuer).
@@ -134,10 +127,12 @@ See `examples/install/` for three flavors:
 * `gcp-providerconfig-oidc.yaml` — `InjectedIdentity` (use this when the
   management plane is self-hosted UXP on GKE with Workload Identity wired).
 
-Gather the values you'll need:
+In each, set `spec.projectID` to the project that `spec.parameters.project` of the
+`ControlPlane` names.
+
+For the Secret flavor, create a service account and a key (long-lived, dev-only):
 
 ```bash
-# Project + a service account for the Secret flavor (long-lived key, dev-only)
 PROJECT=<your-project-id>
 gcloud iam service-accounts create upbound-gcp-ctp \
   --project "$PROJECT" --display-name "Upbound GCP CTP"
@@ -146,9 +141,11 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
   --role roles/owner
 gcloud iam service-accounts keys create key.json \
   --iam-account "upbound-gcp-ctp@${PROJECT}.iam.gserviceaccount.com"
-# Paste key.json into examples/install/gcp-credentials.yaml (under stringData.credentials).
-# For the Secret flavor, create that Secret in the same namespace as the XR (platform).
 ```
+
+Copy `examples/install/gcp-credentials.yaml.example` to `gcp-credentials.yaml` and
+put the content of `key.json` under `stringData.credentials`. Commit neither
+file.
 
 Apply the namespace, then the chosen ProviderConfig (and the credentials secret
 if you used the Secret flavor) into that same namespace, then proceed to applying
@@ -156,26 +153,19 @@ if you used the Secret flavor) into that same namespace, then proceed to applyin
 
 ### Required GCP permissions
 
-This package creates resources spanning compute, container, storage, and IAM.
-When `backup.enabled: "yes"`, the principal that authenticates the providers
-also creates an IAM ServiceAccount and IAM policy bindings:
+The principal that authenticates the providers needs more than `roles/editor`, also
+without a backup: every `ControlPlane` grants its nodes' Google ServiceAccount
+`roles/container.admin` on the project, which takes
+`roles/resourcemanager.projectIamAdmin`. A backup also needs
+`roles/iam.serviceAccountAdmin` for the Workload Identity binding, and the right to
+change the IAM policy of its buckets. The simplest setup grants `roles/owner`.
+[The table in `examples/install/README.md`](examples/install/README.md#required-gcp-permissions)
+has the role for each operation.
 
-| Operation | Role required |
-| --- | --- |
-| Create Network, Subnetwork, GKE Cluster/NodePool, GCS Bucket | `roles/editor` (or narrower compute/container/storage admin roles) |
-| Create the backup IAM ServiceAccount | `roles/iam.serviceAccountAdmin` |
-| Create the Workload Identity + bucket IAM bindings (`backup.enabled: yes`) | `roles/resourcemanager.projectIamAdmin` (+ bucket-level IAM) |
-| Give the new control plane read access to the bucket in `backup.installFrom.location` | `roles/storage.admin` on that bucket, also when it is in another project |
-
-`roles/editor` alone does **not** include `iam.serviceAccountAdmin` or
-`resourcemanager.projectIamAdmin`. The simplest setup grants `roles/owner`.
-
-**Symptom if IAM is insufficient:** the `ServiceAccount` /
-`ServiceAccountIAMMember` / `BucketIAMMember` MRs sit at `Synced=False` with a
-`PermissionDenied` event. **You can skip these roles entirely** if
-`spec.parameters.backup.enabled` stays at the default `"no"` — the IAM
-resources are gated on backup being on, so `roles/editor` suffices for the rest
-of the composition.
+**Symptom if IAM is insufficient:** the `ProjectIAMMember`, or with a backup the
+`ServiceAccountIAMMember` or a `BucketIAMMember`, sits at `Synced=False` with a
+permission error. Without the `ProjectIAMMember` nothing can be installed in the
+new cluster.
 
 ### UXP enterprise license: apply ONLY as a Secret on the management cluster
 
@@ -262,11 +252,12 @@ Look for `plan` and `restrictions.clusterType`.
 When this composition provisions a GKE cluster, the cluster is configured with:
 
 * `workloadIdentityConfig.workloadPool: <project>.svc.id.goog` and a node pool
-  running `workloadMetadataConfig.mode: GKE_METADATA` — so any pod whose KSA is
-  annotated with `iam.gke.io/gcp-service-account` impersonates the bound GSA.
-* UXP installed in `crossplane-system`. UXP's backup controller already uses
-  Workload Identity (wired by `functions/ctp/function/workload_identity.py`) when
-  `spec.parameters.backup.enabled: "yes"`.
+  running `workloadMetadataConfig.mode: GKE_METADATA` — so a pod there whose KSA
+  is annotated with `iam.gke.io/gcp-service-account` impersonates the bound GSA.
+* UXP installed in `crossplane-system`. With `spec.parameters.backup.enabled:
+  "yes"` its controller already uses Workload Identity to reach the backups: the
+  UXP chart annotates its KSA (`functions/ctp/uxp.go`), and
+  `functions/ctp/backupaccess.go` composes the GSA with its bindings.
 
 This composition deliberately does **not** install GCP providers or a generic
 GCP `ProviderConfig` inside the inner cluster: a control plane created with
@@ -274,29 +265,31 @@ this package may manage resources in GCP, AWS, Azure, on-prem, or any mix.
 Everything needed to wire Workload Identity for any future provider — the
 workload pool, the metadata server, the IAM primitives — is already present.
 
-To wire a follow-on provider's KSA to a GSA on the inner cluster:
+To wire a follow-on provider's KSA to a GSA on the inner cluster (UXP runs its
+providers in `crossplane-system`):
 
 ```bash
 PROJECT=<project>
 gcloud iam service-accounts add-iam-policy-binding \
   <gsa>@${PROJECT}.iam.gserviceaccount.com \
   --role roles/iam.workloadIdentityUser \
-  --member "serviceAccount:${PROJECT}.svc.id.goog[upbound-system/<provider-sa>]"
-kubectl annotate sa -n upbound-system <provider-sa> \
+  --member "serviceAccount:${PROJECT}.svc.id.goog[crossplane-system/<provider-sa>]"
+kubectl annotate sa -n crossplane-system <provider-sa> \
   iam.gke.io/gcp-service-account=<gsa>@${PROJECT}.iam.gserviceaccount.com
 ```
 
 ## Examples
 
-See `examples/controlplane/`:
+See [`examples/controlplane/`](examples/controlplane):
 
 * `basic.yaml` — minimal GKE control plane with UXP
-* `with-backup.yaml` — backup enabled, schedule, VPA, Knative, license
+* `with-backup.yaml` — backup with a schedule, VPA with CPU and memory
+  bounds, Knative, license
 * `uxp-ctp-1.yaml` — opinionated production-style example
 * `with-k8gb.yaml` — k8gb global failover (producer role) enabled
 * `with-argocd.yaml` — ArgoCD (GitOps app-of-apps) enabled
 
-All require `spec.parameters.project` to be set to a real GCP project ID.
+In all of them, set `spec.parameters.project` to your GCP project ID.
 
 ### Restoring a backup
 
@@ -364,12 +357,14 @@ backup:
 ### k8gb (global failover)
 
 When `k8gb.enabled: "yes"`, the control plane becomes a **producer** in the fleet
-GSLB architecture (`configuration-aws-ctp/docs/gslb-dns-architecture.md`): it
-installs the k8gb operator and CoreDNS exposed through native GCP external LBs
-serving UDP+TCP:53, and surfaces `status.controlplane.k8gb.coreDNSEndpoint` +
-`delegationRecord` for the parent-side FleetGslb aggregator. Parameters:
-`dnsZone` (load-balanced zone), `parentZone`, `clusterGeoTag` (defaults to
-`gcp-<location>-<id>`), and `strategy` (`failover`/`roundRobin`/`geoip`). CoreDNS
+GSLB architecture (see the
+[design in `configuration-aws-ctp`](https://github.com/upbound/configuration-aws-ctp/blob/main/docs/gslb-dns-architecture.md)):
+it installs the k8gb operator and CoreDNS exposed through native GCP external LBs
+serving UDP+TCP:53, and surfaces `coreDNSEndpoint`, `nsName`, `glueAddresses` and
+`delegationRecord` in `status.controlplane.k8gb` for the parent-side FleetGslb
+aggregator. Parameters: `dnsZone` (load-balanced zone) and `parentZone`, both
+required, and `clusterGeoTag` (defaults to `gcp-<location>-<id>`). `strategy` has
+no effect: this configuration creates no `Gslb` resources. CoreDNS
 is served by two backend-service (RBS) passthrough LB Services on one reserved
 static IP: the chart's `k8gb-coredns` (UDP:53) and `k8gb-coredns-tcp` (TCP:53). A
 single mixed-protocol Service needs GKE >= 1.34.1-gke.2190000 plus extra LB
@@ -389,23 +384,29 @@ pointing at the public git repo `argocd.url`. See
 
 ## Testing
 
-* Composition tests: `up test run tests/test-controlplane`
-* E2E (real GCP): `up test run tests/e2etest-controlplane --e2e`
-* E2E add-ons (k8gb + ArgoCD, real GCP): `up test run tests/e2etest-addons --e2e`
+The tests are Go programs that `up` runs on your machine, so they need Go, besides
+Docker. The composition tests render the composition and check what it composes,
+without a cloud or a control plane:
 
-The E2E test requires a working GCP `ProviderConfig` named `default`, namespaced
-in the same namespace as the `ControlPlane` under test (the e2e uses `platform`),
-with sufficient permissions to create networks, GKE clusters, service accounts,
-IAM bindings, and GCS buckets.
+```bash
+up project build
+up test run tests/test-controlplane
+```
 
-> Note: the composition tests are loose shape asserts — they verify field
-> names, not that apiVersions/field paths are correct against the live CRDs.
-> Run `up project build` (schema validation) and a real E2E before trusting the
-> GCP MR shapes flagged above.
+They don't show that GCP accepts it. For that there is an end-to-end test, which
+provisions a real control plane with a backup bucket, k8gb and ArgoCD, waits until
+it is Ready and deletes it. It has no license, so it covers neither Knative nor the
+provider VPA, and takes no backup.
 
-## Status
+```bash
+up test run tests/e2etest-controlplane --e2e
+```
 
-Not production-ready until composition tests, build, and E2E tests pass.
-The GCP provider managed-resource shapes in this
-package were derived from documented provider conventions rather than from a
-local schema cache, so `up project build` is the first thing to run.
+It creates its own namespace (`platform`) and GCP `ProviderConfig`, which logs in
+through Upbound's OIDC identity, so it runs on an Upbound Space. To run it in your
+own organization, put your project, workload identity provider, service account and
+a bucket name of your own into `tests/e2etest-controlplane/main.go`. The service
+account needs the [permissions above](#required-gcp-permissions).
+
+In CI, e2e runs in the merge queue, and before that on a pull request labeled
+`run-e2e-tests` once a reviewer approves the run (see `.github/workflows/e2e.yaml`).

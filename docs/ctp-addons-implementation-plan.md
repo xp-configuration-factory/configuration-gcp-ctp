@@ -1,7 +1,11 @@
 # ctp add-ons implementation plan (gcp-ctp)
 
+> This plan is carried out and kept as a record: it describes a function in
+> Python, and ingress-nginx, which Envoy Gateway replaced. What holds today is in
+> the [README](../README.md) and in the function, [`functions/ctp`](../functions/ctp).
+
 - **Date:** 2026-07-16
-- **Status:** Ready for implementation.
+- **Status:** Carried out.
 - **Scope:** `configuration-gcp-ctp` only. One PR, one commit per step,
   composition tests per step, a single installation e2e at the end.
 - **Context / why:** this implements the **producer** role of the fleet GSLB/DNS

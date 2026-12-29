@@ -50,7 +50,7 @@ spec:
   maintainer: Upbound <support@upbound.io>
   readme: |
     This configuration creates GCP GKE clusters configured as Upbound control planes with optional
-    UXP backup configuration using GKE Workload Identity. Implemented with a Python composition
+    UXP backup configuration using GKE Workload Identity. Implemented with a Go composition
     function. Ported from configuration-azure-ctp (the most advanced, least buggy sibling).
   repository: xpkg.upbound.io/upbound/configuration-gcp-ctp
   source: github.com/UpboundCare/upbound
