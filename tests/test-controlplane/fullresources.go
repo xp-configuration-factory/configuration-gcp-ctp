@@ -285,11 +285,11 @@ func addBackupAccess(c *catalog) {
 		"member":           "serviceAccount:platform-prod.svc.id.goog[crossplane-system/upbound-controller-manager]",
 	})
 	c.inGCP("backup-bucket-role", ref{bucketMemberType, "my-ctp-backup-bucket-role"}, obj{
-		"bucketRef": obj{"name": "my-ctp-backups"},
-		"role":      "roles/storage.objectAdmin",
-		"member":    "serviceAccount:" + fullBackupEmail,
+		"bucket": "my-ctp-backups",
+		"role":   "roles/storage.objectAdmin",
+		"member": "serviceAccount:" + fullBackupEmail,
 	})
-	// By name: the bucket belongs to another control plane. It is only read.
+	// The bucket belongs to another control plane. It is only read.
 	c.inGCP("backup-source-role", ref{bucketMemberType, "my-ctp-backup-source-role"}, obj{
 		"bucket": "old-ctp-backups",
 		"role":   "roles/storage.objectViewer",

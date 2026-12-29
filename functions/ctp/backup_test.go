@@ -166,7 +166,7 @@ func TestBucketInUse(t *testing.T) {
 			got := []any{
 				annotation(rsp, keyBackupBucket, externalNameAnnotation),
 				at(rsp, keyBackupConfig, "spec", "forProvider", "manifest", "spec", "objectStorage", "bucket"),
-				at(rsp, keyBackupBucketRole, "spec", "forProvider", "bucketRef", "name"),
+				at(rsp, keyBackupBucketRole, "spec", "forProvider", "bucket"),
 			}
 			if diff := cmp.Diff([]any{tc.want, tc.want, tc.want}, got); diff != "" {
 				t.Errorf("bucket of backup-bucket, backup-config and backup-bucket-role (-want +got):\n%s", diff)
@@ -190,5 +190,67 @@ func TestLocationSet(t *testing.T) {
 	off := with(everything(), obj{"backup": obj{"enabled": "no"}})
 	if m := locationMissing(t, run(t, off, options{observed: there})); m != "" {
 		t.Errorf("the backup is off, but the condition says: %q", m)
+	}
+}
+
+// The role is for the bucket of the location, whatever the Bucket is called. The
+// provider can't move one that is there, so that goes before there is another. A
+// role for the right bucket stays, and so does one that couldn't be composed again
+// right away.
+func TestRoleFollowsBucket(t *testing.T) {
+	reference := obj{"name": "my-ctp-backups"}
+	uxpFailed := settled().but(keyUXPRelease, obj{"atProvider": obj{"state": "failed"}})
+	moved := "backup-bucket-role: composed for the bucket my-ctp-backups once the one for before-backups is deleted"
+	for name, tc := range map[string]struct {
+		parameters obj
+		observed   observations
+		role       obj // spec.forProvider of the one that is there, nil without one
+		want       any // the bucket of the one that is composed, nil without one
+		message    string
+	}{
+		"NoRole":              {everything(), settled(), nil, "my-ctp-backups", ""},
+		"SameBucket":          {everything(), settled(), obj{"bucket": "my-ctp-backups"}, "my-ctp-backups", ""},
+		"SameByReference":     {everything(), settled(), obj{"bucket": "my-ctp-backups", "bucketRef": reference}, "my-ctp-backups", ""},
+		"UnresolvedReference": {everything(), settled(), obj{"bucketRef": reference}, "my-ctp-backups", ""},
+		"OtherBucket":         {everything(), settled(), obj{"bucket": "before-backups"}, nil, moved},
+		"OtherByReference":    {everything(), settled(), obj{"bucket": "before-backups", "bucketRef": reference}, nil, moved},
+		"OtherUXPFailed":      {everything(), uxpFailed, obj{"bucket": "before-backups"}, "before-backups", ""},
+		"OtherNoLocation":     {withoutLocation(everything()), settled(), obj{"bucket": "before-backups"}, "before-backups", ""},
+		"OnlyAReference": {
+			withoutLocation(everything()), settled().but(keyBackupBucket, nil).but(keyBackupConfig, nil),
+			obj{"bucketRef": reference}, "my-ctp-backups", "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			there := maps.Clone(tc.observed)
+			if tc.role == nil {
+				there = there.but(keyBackupBucketRole, nil)
+			} else {
+				there[keyBackupBucketRole]["spec"] = obj{"forProvider": tc.role}
+			}
+			rsp := run(t, tc.parameters, options{observed: there})
+			if got := at(rsp, keyBackupBucketRole, "spec", "forProvider", "bucket"); got != tc.want {
+				t.Errorf("bucket of backup-bucket-role: want %v, got %v", tc.want, got)
+			}
+			if tc.want == nil && isComposed(rsp, keyBackupBucketRole) {
+				t.Error("backup-bucket-role is composed")
+			}
+			if at(rsp, keyBackupBucketRole, "spec", "forProvider", "bucketRef") != nil {
+				t.Error("backup-bucket-role has a reference")
+			}
+			var got []string
+			for _, m := range messages(rsp, fnv1.Severity_SEVERITY_NORMAL) {
+				if strings.HasPrefix(m, string(keyBackupBucketRole)) {
+					got = append(got, m)
+				}
+			}
+			var want []string
+			if tc.message != "" {
+				want = []string{tc.message}
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("messages about the role (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

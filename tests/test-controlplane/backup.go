@@ -102,6 +102,44 @@ func backupCases() []testCase {
 			expected: list{composesBackup()},
 		},
 
+		// After a change of the location the Bucket keeps its metadata.name, so that isn't the name of the bucket.
+		{
+			name:     "backup-location-changed",
+			xr:       xr(obj{"backup": backupOn}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release"), renamedBucket},
+			expected: list{
+				existsAs(bucketType, "before001", "mybackup001"),
+				ownBucketRole,
+				composesBackupIn("before001", ownBucketRoleRef),
+			},
+		},
+
+		// The role that is there can't move to another bucket. It goes, and once it is gone one for the new bucket is composed.
+		{
+			name: "backup-location-changed-role-there",
+			xr:   xr(obj{"backup": backupOn}),
+			observed: list{
+				deployedRelease("test-cp-uxp", "uxp-release"), renamedBucket,
+				observed(bucketMemberType, "test-cp-backup-bucket-role", "backup-bucket-role", obj{"spec": forProvider(obj{
+					"bucket": "before001", "bucketRef": obj{"name": "mybackup001"},
+				})}),
+			},
+			expected: list{composesBackupIn("before001")},
+		},
+
+		// A role that an earlier version gave a reference, on a control plane whose location never changed. It stays.
+		{
+			name: "backup-role-with-reference",
+			xr:   xr(obj{"backup": backupOn}),
+			observed: list{
+				deployedRelease("test-cp-uxp", "uxp-release"),
+				observed(bucketMemberType, "test-cp-backup-bucket-role", "backup-bucket-role", obj{"spec": forProvider(obj{
+					"bucket": "mybackup001", "bucketRef": obj{"name": "mybackup001"},
+				})}),
+			},
+			expected: list{ownBucketRole, composesBackup()},
+		},
+
 		// The backup of another control plane. Its bucket gets a BackupConfig of its own, and UXP may only read it. The
 		// Restore waits until it can.
 		{
@@ -111,11 +149,7 @@ func backupCases() []testCase {
 			expected: list{
 				expect(objectType, "test-cp-backup-config", manifest(obj{"spec": obj{"objectStorage": obj{"bucket": "mybackup001"}}})),
 				expect(objectType, "test-cp-backup-source-config", manifest(exact(sourceConfig).(obj))),
-				expect(bucketMemberType, "test-cp-backup-bucket-role", forProvider(exact(obj{
-					"bucketRef": obj{"name": "mybackup001"},
-					"role":      "roles/storage.objectAdmin",
-					"member":    "serviceAccount:test-cp-backup@my-project.iam.gserviceaccount.com",
-				}).(obj))),
+				ownBucketRole,
 				expect(bucketMemberType, "test-cp-backup-source-role", forProvider(exact(obj{
 					"bucket": "oldbackup001",
 					"role":   "roles/storage.objectViewer",
@@ -241,16 +275,32 @@ func withBackupAccess(unready ...string) list {
 	return out
 }
 
+// renamedBucket is a Bucket that was composed for another location.
+var renamedBucket = observed(bucketType, "before001", "backup-bucket", obj{})
+
+var ownBucketRoleRef = ref{bucketMemberType, "test-cp-backup-bucket-role"}
+
+// ownBucketRole expects UXP's access to the bucket for its backups, by the name of the bucket.
+var ownBucketRole = expect(ownBucketRoleRef.resourceType, ownBucketRoleRef.name, forProvider(exact(obj{
+	"bucket": "mybackup001",
+	"role":   "roles/storage.objectAdmin",
+	"member": "serviceAccount:test-cp-backup@my-project.iam.gserviceaccount.com",
+}).(obj)))
+
 // composesBackup expects the XR to compose the smallest control plane, its backup with access to the bucket, and more.
 func composesBackup(more ...ref) obj {
+	return composesBackupIn("mybackup001", append([]ref{ownBucketRoleRef}, more...)...)
+}
+
+// composesBackupIn is composesBackup with this metadata.name of the Bucket, and without the access to it.
+func composesBackupIn(bucket string, more ...ref) obj {
 	return expectXR(composes(smallestAnd(append([]ref{
-		{bucketType, "mybackup001"},
+		{bucketType, bucket},
 		{objectType, "test-cp-backup-config"},
 		{objectType, "test-cp-backup-rbac"},
 		{objectType, "test-cp-backup-rbac-binding"},
 		{serviceAccountType, "test-cp-backup-identity"},
 		{serviceAccountMemberType, "test-cp-backup-wi-binding"},
-		{bucketMemberType, "test-cp-backup-bucket-role"},
 		{objectType, "test-cp-backup-sa"},
 		{objectType, "test-cp-controller-restart"},
 	}, more...)...)...))

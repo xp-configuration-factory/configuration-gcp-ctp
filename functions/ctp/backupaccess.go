@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 
 	"k8s.io/utils/ptr"
@@ -48,7 +49,9 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		},
 		keyBackupBucketRole: bucketRole(in, "roles/storage.objectAdmin", &storagev1beta1.BucketIAMMemberSpecForProvider{
-			BucketRef: &storagev1beta1.BucketIAMMemberSpecForProviderBucketRef{Name: ptr.To(in.backup.bucket)},
+			// By name: after a change of the location the Bucket keeps its
+			// metadata.name, so a reference by the location would find nothing.
+			Bucket: ptr.To(cmp.Or(in.roleBucket, in.backup.bucket)),
 		}),
 		// These two patch what the chart of UXP installed. Neither is needed any
 		// more: the values of uxp-release give the controller its Google service
@@ -76,7 +79,7 @@ func (backupAccess) Build(in *input) (built, error) {
 		}),
 	}
 	if source := in.backup.foreignSource(); source != "" {
-		// By name: the bucket is no resource of this control plane. UXP lists and
+		// The bucket is no resource of this control plane. UXP lists and
 		// gets objects for a restore, and has no business writing there.
 		models[keyBackupSourceRole] = bucketRole(in, "roles/storage.objectViewer", &storagev1beta1.BucketIAMMemberSpecForProvider{
 			Bucket: ptr.To(source),
@@ -86,8 +89,21 @@ func (backupAccess) Build(in *input) (built, error) {
 	messages = append(messages, gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
 		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupSourceRole, keyBackupServiceAccount,
 		keyControllerRestart)...)
+	if in.movesBucketRole() {
+		delete(models, keyBackupBucketRole)
+		messages = append(messages, fmt.Sprintf("%s: composed for the bucket %s once the one for %s is deleted",
+			keyBackupBucketRole, in.backup.bucket, in.roleBucket))
+	}
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
+}
+
+// movesBucketRole reports whether the role that is there is for another bucket
+// than the location. The provider refuses to change the bucket of a
+// BucketIAMMember, so this one has to go before there can be one for the
+// location. It stays while a gate would hold back the new one.
+func (in *input) movesBucketRole() bool {
+	return in.roleBucket != "" && in.roleBucket != in.backup.bucket && in.backup.located() && in.deployed[keyUXPRelease]
 }
 
 // bucketRole gives the service account of UXP's controller this role on the

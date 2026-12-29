@@ -39,6 +39,10 @@ type input struct {
 	// empty until it does.
 	createdAccountEmail string
 
+	// roleBucket is the bucket that backup-bucket-role is for, empty until that is
+	// there.
+	roleBucket string
+
 	// restorable is true once UXP's controller can read the backup to restore.
 	restorable bool
 	// restored is true once there is a Restore, whatever became of it.
@@ -125,9 +129,11 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 	return in, nil
 }
 
-// readBucket finds the bucket of a backup that no longer has a location. What is
-// there of the backup stays, and needs its name.
+// readBucket reads which bucket UXP has access to, and finds the bucket of a
+// backup that no longer has a location. What is there of the backup stays, and
+// needs its name.
 func (in *input) readBucket() {
+	in.roleBucket = in.observedString(keyBackupBucketRole, "spec.forProvider.bucket")
 	if in.backup.located() {
 		return
 	}
@@ -135,6 +141,8 @@ func (in *input) readBucket() {
 		in.observedString(keyBackupBucket, "metadata.annotations["+externalNameAnnotation+"]"),
 		in.observedString(keyBackupBucket, "metadata.name"),
 		in.observedString(keyBackupConfig, "spec.forProvider.manifest.spec.objectStorage.bucket"),
+		in.roleBucket,
+		// Earlier versions composed a reference, which the provider resolves.
 		in.observedString(keyBackupBucketRole, "spec.forProvider.bucketRef.name"),
 	)
 }
