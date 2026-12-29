@@ -156,8 +156,19 @@ func status(cp any) obj       { return obj{"status": obj{"controlplane": cp}} }
 func conditions(c ...any) obj { return status(obj{"conditions": list(c)}) }
 
 func uxpManagerArgs(args ...any) obj {
-	return forProvider(obj{"values": obj{"upbound": obj{"manager": obj{"args": list(args)}}}})
+	return forProvider(uxpManagerValues(obj{"args": list(args)}))
 }
+
+// uxpManagerValues are the values of UXP's release with these for its controller.
+func uxpManagerValues(manager obj) obj {
+	return obj{"values": obj{"upbound": obj{"manager": manager}}}
+}
+
+// uxpMetering is what every control plane sets for UXP's controller.
+var uxpMetering = obj{"podSecurityContext": obj{"fsGroup": 65532, "fsGroupChangePolicy": "OnRootMismatch"}}
+
+// actsAs is the annotation by which a Kubernetes service account acts as a Google one.
+func actsAs(email string) obj { return obj{"iam.gke.io/gcp-service-account": email} }
 
 // between is the spec of a Usage: `of` isn't deleted before `by` is gone.
 func between(of, by obj) obj { return obj{"of": of, "by": by} }

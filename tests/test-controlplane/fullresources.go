@@ -186,10 +186,10 @@ func addCluster(c *catalog) {
 	c.chart("uxp-release", "my-ctp-uxp", "crossplane", "oci://xpkg.upbound.io/upbound", obj{
 		"namespace":   "crossplane-system",
 		"waitTimeout": "20m",
-		"values": obj{"upbound": obj{"manager": obj{"metering": obj{"podSecurityContext": obj{
-			"fsGroup":             65532,
-			"fsGroupChangePolicy": "OnRootMismatch",
-		}}}}},
+		"values": obj{"upbound": obj{"manager": obj{
+			"metering":          uxpMetering,
+			"customAnnotations": actsAs(fullBackupEmail),
+		}}},
 	}, withSpec("forProvider.chart.version", "2.3.0-up.2"))
 	c.chart("certmanager-release", "my-ctp-certmanager", "cert-manager", "https://charts.jetstack.io", obj{
 		"namespace": "cert-manager",
@@ -287,7 +287,7 @@ func addBackupAccess(c *catalog) {
 		"metadata": obj{
 			"name":        "upbound-controller-manager",
 			"namespace":   "crossplane-system",
-			"annotations": obj{"iam.gke.io/gcp-service-account": fullBackupEmail},
+			"annotations": actsAs(fullBackupEmail),
 		},
 	}, neverDeleted)
 	c.inCluster("controller-restart", "my-ctp-controller-restart", obj{

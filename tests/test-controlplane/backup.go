@@ -15,6 +15,8 @@ func backupCases() []testCase {
 					"bucket":      "mybackup001",
 					"credentials": obj{"source": "InjectedIdentity"},
 				}}})),
+				// Known before anything is there, so UXP is installed with it.
+				uxpActsAs("test-cp-backup@my-project.iam.gserviceaccount.com"),
 				exists(objectType, "test-cp-backup-rbac"),
 				exists(objectType, "test-cp-backup-rbac-binding"),
 				// No schedule, no installFrom, and nothing of what waits for UXP.
@@ -51,10 +53,16 @@ func backupAccount(name, id, accountID string) testCase {
 			expect(serviceAccountMemberType, id+"-backup-wi-binding",
 				forProvider(obj{"serviceAccountId": "projects/my-project/serviceAccounts/" + email})),
 			expect(bucketMemberType, id+"-backup-bucket-role", forProvider(obj{"member": "serviceAccount:" + email})),
-			expect(objectType, id+"-backup-sa", manifest(obj{"metadata": obj{"annotations": obj{
-				"iam.gke.io/gcp-service-account": email,
-			}}})),
+			expect(objectType, id+"-backup-sa", manifest(obj{"metadata": obj{"annotations": actsAs(email)}})),
+			uxpActsAs(email),
 			expectXR(status(obj{"backup": obj{"serviceAccountEmail": email}})),
 		},
 	}
+}
+
+// uxpActsAs expects the values of UXP's release, whole: they give its controller the Google service account. The chart
+// sets customAnnotations on the controller's service account and on its pods.
+func uxpActsAs(email string) obj {
+	values := uxpManagerValues(obj{"metering": uxpMetering, "customAnnotations": actsAs(email)})["values"]
+	return expect(releaseType, "test-cp-uxp", forProvider(obj{"values": exact(values)}))
 }

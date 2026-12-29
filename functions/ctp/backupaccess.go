@@ -57,16 +57,18 @@ func (backupAccess) Build(in *input) (built, error) {
 				},
 			},
 		},
-		// These two patch what the chart of UXP installed: the first gives the
-		// controller its Google service account, the second is meant to restart it,
-		// so that its pod gets a token for that.
+		// These two patch what the chart of UXP installed. Neither is needed any
+		// more: the values of uxp-release give the controller its Google service
+		// account and replace its pod, which the second never did. They stay
+		// because an Object that still has Delete in its policies would delete its
+		// target, UXP's controller, once it is no longer composed.
 		keyBackupServiceAccount: patched(in, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "ServiceAccount",
 			"metadata": map[string]any{
 				"name":        uxpController,
 				"namespace":   uxpNamespace,
-				"annotations": map[string]any{"iam.gke.io/gcp-service-account": in.backupAccountEmail()},
+				"annotations": map[string]any{googleAccountAnnotation: in.backupAccountEmail()},
 			},
 		}),
 		keyControllerRestart: patched(in, map[string]any{

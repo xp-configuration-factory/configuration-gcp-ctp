@@ -17,6 +17,10 @@ const (
 	uxpController = "upbound-controller-manager"
 )
 
+// googleAccountAnnotation on a Kubernetes service account is the email of the
+// Google service account that it acts as, through GKE Workload Identity.
+const googleAccountAnnotation = "iam.gke.io/gcp-service-account"
+
 // uxp is Upbound Crossplane in the cluster.
 type uxp struct{ noValidate }
 
@@ -31,6 +35,12 @@ func (uxp) Build(in *input) (built, error) {
 	}
 	if args := featureArgs(in); len(args) > 0 {
 		manager["args"] = args
+	}
+	if in.backup.enabled {
+		// The chart sets these on the controller's service account and on its pod
+		// template, so a change replaces the pod. The email follows from the
+		// parameters alone: UXP is installed with it, and it never comes and goes.
+		manager["customAnnotations"] = map[string]any{googleAccountAnnotation: in.backupAccountEmail()}
 	}
 	resources, err := toComposedResources(in, map[resource.Name]any{
 		keyUXPRelease: release(in, readyOnceDeployed(in, keyUXPRelease), &helmv1beta1.ReleaseSpecForProvider{

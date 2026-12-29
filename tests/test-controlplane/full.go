@@ -361,7 +361,7 @@ func switchedOff() testCase {
 		composesFull([]string{
 			"network", "gke", "uxp-release", "certmanager-release", "usage-gke-network", "usage-release-gke",
 		}, "True", status),
-		whole("uxp-release", markedReady),
+		whole("uxp-release", markedReady, withSpec("forProvider.values.upbound.manager", obj{"metering": uxpMetering})),
 	})
 	switched := merge(fullParameters, obj{
 		"backup": off, "providerVerticalPodAutoscaling": off, "knative": off, "k8gb": off, "argocd": off,
