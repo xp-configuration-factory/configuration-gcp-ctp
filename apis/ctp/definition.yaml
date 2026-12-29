@@ -29,14 +29,20 @@ spec:
                     description: ID of this ControlPlane that other objects will use to refer to it.
                   location:
                     type: string
-                    description: GCP region (or zone) where the resources will be created (e.g. "us-central1", "europe-west1"). A region creates a regional GKE cluster.
+                    description: >-
+                      GCP region where the resources will be created (e.g. "us-central1",
+                      "europe-west1"). The GKE cluster is regional. A zone does not work:
+                      the subnetwork and the reserved IP address of k8gb accept only a region.
                   project:
                     type: string
                     description: >-
-                      GCP project ID in which to create all resources (Network,
-                      Subnetwork, GKE cluster, GCS bucket, IAM service account).
-                      GCP has no ResourceGroup equivalent — every resource is
-                      scoped to this project.
+                      GCP project ID. It has to be the projectID of the ProviderConfig
+                      named in providerConfigName: the network, the GKE cluster, its
+                      nodes' service account and the reserved IP address of k8gb are
+                      created in the project of that ProviderConfig. This value is set
+                      on the backup bucket, on the backup's service account and on the
+                      IAM role binding of the nodes' service account, and it names the
+                      cluster's Workload Identity pool (<project>.svc.id.goog).
                   providerConfigName:
                     description: Crossplane ProviderConfig to use for provisioning these resources.
                     type: string
@@ -62,7 +68,11 @@ spec:
                     properties:
                       count:
                         type: integer
-                        description: Desired node count, from 1 to 100.
+                        description: >-
+                          Desired node count per zone, from 1 to 100. The node pool is
+                          regional, so a cluster in three zones gets three times as many
+                          nodes. The cluster also keeps GKE's default node pool, with one
+                          more node per zone.
                       machineType:
                         type: string
                         description: GCE machine type for the GKE node pool (e.g. "e2-standard-2").
@@ -146,7 +156,10 @@ spec:
                             description: Name of the secret containing the UXP license JSON.
                           namespace:
                             type: string
-                            description: Namespace of the secret.
+                            description: >-
+                              Namespace on the management cluster that the Secret is read from,
+                              whatever namespace the ControlPlane itself is in. Only the key
+                              license.json of the Secret is copied into the new cluster.
                             default: default
                         required:
                         - name
@@ -155,8 +168,9 @@ spec:
                   providerVerticalPodAutoscaling:
                     type: object
                     description: >-
-                      Enable Vertical Pod Autoscaling for UXP providers. Requires Metrics Server
-                      and VPA v1.4+ pre-installed on the GKE cluster. Needs a Standard or higher license.
+                      Enable Vertical Pod Autoscaling for UXP providers. When enabled, the Vertical Pod
+                      Autoscaler is installed automatically on the GKE cluster, once the license is ready
+                      if one is set; GKE brings the Metrics Server. Needs a Standard or higher license.
                     properties:
                       enabled:
                         type: string
@@ -212,7 +226,9 @@ spec:
                           plane. Defaults to gcp-<location>-<id> when omitted.
                       strategy:
                         type: string
-                        description: k8gb failover strategy for Gslb resources on this cluster.
+                        description: >-
+                          Has no effect: meant as the k8gb strategy of the Gslb resources on this
+                          cluster, but this configuration creates none.
                         enum:
                         - failover
                         - roundRobin
@@ -238,7 +254,11 @@ spec:
                         type: string
                         description: Public git repository URL for the root app-of-apps Application.
                   managementPolicies:
-                    description: ManagementPolicies for resources. Defaults to ["*"] which includes all operations.
+                    description: >-
+                      ManagementPolicies for the network and the GKE cluster, passed on to the
+                      composed Network and GKE only. The backup bucket, the backup's service
+                      account, the reserved IP address of k8gb and everything installed in the
+                      cluster don't follow them. Defaults to ["*"] which includes all operations.
                     type: array
                     items:
                       type: string
@@ -275,7 +295,9 @@ spec:
                     type: object
                     properties:
                       version:
-                        description: UXP Helm chart version deployed on this control plane.
+                        description: >-
+                          UXP Helm chart version requested for this control plane, also before it
+                          is installed.
                         type: string
                       ready:
                         description: True when the UXP Helm Release is Ready (all UXP pods running).
@@ -384,6 +406,38 @@ spec:
                           namespace:
                             type: string
                             description: Namespace of the Secret.
+                  conditions:
+                    description: >-
+                      Conditions specific to this control plane, separate from the ones
+                      Crossplane reports in status.conditions. Ready is always listed; the
+                      others are listed only while they apply. NodePoolMachineTypeImmutable:
+                      nodes.machineType differs from the machine type of the running node pool,
+                      which can't be changed in place. LicenseConflict: another ControlPlane
+                      owns the license Secret.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          description: >-
+                            What the condition is about: Ready, NodePoolMachineTypeImmutable or
+                            LicenseConflict.
+                          type: string
+                        status:
+                          description: >-
+                            "True" or "False". Ready is "True" when all resources composed so
+                            far are synced and ready. NodePoolMachineTypeImmutable and
+                            LicenseConflict are "True" while the problem exists.
+                          type: string
+                        reason:
+                          description: Short CamelCase reason for the status, for example Creating or DuplicateSecret.
+                          type: string
+                        message:
+                          description: >-
+                            Details for a human reader, for example how many resources are
+                            ready, which ControlPlane owns the license Secret, or what to
+                            change.
+                          type: string
             type: object
         required:
         - spec
