@@ -79,7 +79,6 @@ spec:
                         default: e2-standard-2
                     required:
                     - count
-                    - machineType
                   uxp:
                     type: object
                     description: UXP installation configuration.
