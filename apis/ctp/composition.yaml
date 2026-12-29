@@ -15,10 +15,10 @@ spec:
     step: ctp
   # The composite is Ready once every composed resource is. The ctp function
   # leaves that decision to function-auto-ready, which goes by each resource's
-  # own Ready condition. That includes Helm Releases: ctp annotates a deployed
-  # one with crossplane.io/ready: "True", but function-auto-ready doesn't read
-  # the annotation. So a Release that provider-helm leaves at Unavailable after
-  # its chart is deployed (seen with v1.2.2) holds the composite back.
+  # own Ready condition. That includes Helm Releases: one that is deployed but
+  # not ready holds the composite back. provider-helm leaves a Release unready
+  # when an upgrade fails, and after one that succeeds until it next looks at
+  # the Release, 10 minutes later by default.
   - functionRef:
       name: crossplane-contrib-function-auto-ready
     step: auto-ready

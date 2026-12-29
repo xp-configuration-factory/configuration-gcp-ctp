@@ -3,17 +3,12 @@ package main
 import (
 	"k8s.io/utils/ptr"
 
-	"github.com/crossplane/function-sdk-go/resource"
-
 	helmv1beta1 "dev.upbound.io/models/io/crossplane/m/helm/v1beta1"
 	kubernetesv1alpha1 "dev.upbound.io/models/io/crossplane/m/kubernetes/v1alpha1"
 	metav1 "dev.upbound.io/models/io/k8s/meta/v1"
 )
 
-const (
-	externalNameAnnotation = "crossplane.io/external-name"
-	readyAnnotation        = "crossplane.io/ready"
-)
+const externalNameAnnotation = "crossplane.io/external-name"
 
 // annotated is metadata with these annotations. toComposedResources adds the
 // name and the namespace.
@@ -24,18 +19,10 @@ func annotated(annotations map[string]string) *metav1.ObjectMeta {
 	return &metav1.ObjectMeta{Annotations: &annotations}
 }
 
-// readyOnceDeployed annotates a Release as ready once its chart is deployed.
-// provider-helm can leave Ready at Unavailable after that, which the annotation is
-// meant to pass over. function-auto-ready v0.7.5 doesn't read it, though: it goes
-// by the condition Ready.
-func readyOnceDeployed(in *input, key resource.Name) map[string]string {
-	if !in.deployed[key] {
-		return map[string]string{}
-	}
-	return map[string]string{readyAnnotation: "True"}
-}
-
-// release is a Helm release in the control plane's cluster.
+// release is a Helm release in the control plane's cluster. function-auto-ready
+// takes it as ready once provider-helm sets its Ready condition to True. Being
+// deployed isn't enough: a release stays deployed when an upgrade fails early,
+// for example because the chart can't be pulled.
 func release(in *input, annotations map[string]string, forProvider *helmv1beta1.ReleaseSpecForProvider) *helmv1beta1.Release {
 	return &helmv1beta1.Release{
 		Metadata: annotated(annotations),

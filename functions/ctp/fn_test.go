@@ -389,30 +389,17 @@ func TestManagementPolicies(t *testing.T) {
 	}
 }
 
-// Only the annotation says that a deployed Release is ready, and the Vertical Pod
-// Autoscaler's has none.
-func TestDeployedReleasesAreAnnotated(t *testing.T) {
-	marked := []resource.Name{
-		keyUXPRelease, keyCertManagerRelease, keyEnvoyGatewayRelease, keyK8gbRelease,
-		keyArgoCDRelease, keyKnativeOperatorRelease,
-	}
+// function-auto-ready decides what is ready, from the Ready condition of each
+// resource. The function marks none, so a Release that is deployed but not ready,
+// as after an upgrade that failed, holds the XR back.
+func TestReadinessIsLeftToAutoReady(t *testing.T) {
 	rsp := run(t, everything(), options{observed: settled()})
 	for name, r := range rsp.GetDesired().GetResources() {
-		var want any
-		if slices.Contains(marked, resource.Name(name)) {
-			want = "True"
-		}
-		if got := annotation(rsp, resource.Name(name), readyAnnotation); got != want {
-			t.Errorf("%s: annotation: want %v, got %v", name, want, got)
+		if got := annotation(rsp, resource.Name(name), "crossplane.io/ready"); got != nil {
+			t.Errorf("%s: annotation crossplane.io/ready: want none, got %v", name, got)
 		}
 		if r.GetReady() != fnv1.Ready_READY_UNSPECIFIED {
 			t.Errorf("%s: ready is %v", name, r.GetReady())
-		}
-	}
-	for _, key := range marked {
-		rsp := run(t, everything(), options{observed: settled().but(key, obj{"atProvider": obj{"state": "failed"}})})
-		if got := annotation(rsp, key, readyAnnotation); got != nil {
-			t.Errorf("%s failed: annotation: want none, got %v", key, got)
 		}
 	}
 }

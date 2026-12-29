@@ -59,8 +59,7 @@ func (argoCD) Build(in *input) (built, error) {
 }
 
 func argoCDRelease(in *input) *helmv1beta1.Release {
-	annotations := readyOnceDeployed(in, keyArgoCDRelease)
-	annotations[externalNameAnnotation] = argoCDHelmRelease
+	annotations := map[string]string{externalNameAnnotation: argoCDHelmRelease}
 	return release(in, annotations, &helmv1beta1.ReleaseSpecForProvider{
 		Chart:               chart("argo-cd", "https://argoproj.github.io/argo-helm", argoCDVersion),
 		Namespace:           ptr.To(argoCDNamespace),

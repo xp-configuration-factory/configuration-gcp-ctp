@@ -120,26 +120,11 @@ func whole(key string, opts ...option) obj {
 	}
 }
 
-// markedReady is what the function adds to a release that is deployed.
-func markedReady(r *composed) {
-	r.annotations = merge(r.annotations, obj{"crossplane.io/ready": "True"})
-}
-
-// markedOnceDeployed are the releases that the function marks as ready once they are deployed: all but the VPA's.
-var markedOnceDeployed = []string{
-	"uxp-release", "certmanager-release", "envoy-gateway-release", "argocd-release", "knative-operator-release",
-	"k8gb-release",
-}
-
-// wholeOf expects each of these resources, whole. Those in deployed are marked as ready, if they are ever.
-func wholeOf(keys, deployed []string) list {
+// wholeOf expects each of these resources, whole.
+func wholeOf(keys []string) list {
 	out := make(list, 0, len(keys))
 	for _, key := range keys {
-		if slices.Contains(markedOnceDeployed, key) && slices.Contains(deployed, key) {
-			out = append(out, whole(key, markedReady))
-		} else {
-			out = append(out, whole(key))
-		}
+		out = append(out, whole(key))
 	}
 	return out
 }
@@ -165,16 +150,11 @@ var onceSettled = map[string][]option{
 	"backup-restore":         {withSpec("managementPolicies", list{"Observe"})}, // done: never again
 }
 
-// allOnceSettled expects every resource whole, as it is once everything is there. The release failed, if there is one,
-// isn't marked as ready.
-func allOnceSettled(failed string) list {
+// allOnceSettled expects every resource whole, as it is once everything is there.
+func allOnceSettled() list {
 	out := make(list, 0, len(fullResources.keys))
 	for _, key := range fullResources.keys {
-		opts := slices.Clone(onceSettled[key])
-		if key != failed && slices.Contains(markedOnceDeployed, key) {
-			opts = append(opts, markedReady)
-		}
-		out = append(out, whole(key, opts...))
+		out = append(out, whole(key, onceSettled[key]...))
 	}
 	return out
 }
@@ -320,7 +300,7 @@ func gateClosed(name, key string, reported obj) testCase {
 		append(list{
 			composesFull(fullResources.keys, "False",
 				merge(oneNotReady, obj{"uxp": uxpStatus(key != "uxp-release")})),
-		}, allOnceSettled(key)...))
+		}, allOnceSettled()...))
 }
 
 // releaseFailed closes the gate of a release.
@@ -333,13 +313,13 @@ func fullCases() []testCase {
 		// Nothing is observed. Every name here is the function's.
 		fullCase("full-first-render", list{}, append(
 			list{composesFull(atFirst, "False", firstStatus)},
-			wholeOf(atFirst, nil)...,
+			wholeOf(atFirst)...,
 		)),
 		gatesOpen(),
 		// All is there: every resource whole once more, and the status.
 		fullCase("full-settled", settled(), append(
 			list{composesFull(fullResources.keys, "True", settledStatus)},
-			allOnceSettled("")...,
+			allOnceSettled()...,
 		)),
 
 		// The Restore is the last to come.
@@ -351,6 +331,8 @@ func fullCases() []testCase {
 		releaseFailed("full-argocd-failed", "argocd-release"),
 		releaseFailed("full-autoscaler-failed", "vpa-release"),
 		releaseFailed("full-knative-operator-failed", "knative-operator-release"),
+		// Deployed isn't ready: provider-helm also wants the release to match its spec.
+		gateClosed("full-release-not-ready", "certmanager-release", deployed),
 		gateClosed("full-knative-not-serving", "knative-serving-cr", nil),
 		gateClosed("full-license-not-ready", "uxp-license", nil),
 		// The load balancers keep their address, and the parent zone its delegation.
@@ -358,7 +340,7 @@ func fullCases() []testCase {
 			settledExcept("k8gb-address", obj{"conditions": list{isReady(), isSynced()}}),
 			append(
 				list{composesFull(fullResources.keys, "True", settledStatus)},
-				allOnceSettled("")...,
+				allOnceSettled()...,
 			)),
 
 		locationTakenOut(),
@@ -376,7 +358,7 @@ func locationTakenOut() testCase {
 					"composed of the backup stays and uses the bucket my-ctp-backups, but a part that is missing isn't "+
 					"composed. Set the location to my-ctp-backups to keep this bucket.")),
 		}))},
-		allOnceSettled("")...,
+		allOnceSettled()...,
 	))
 	backup := merge(fullParameters["backup"].(obj))
 	delete(backup, "location")
@@ -399,7 +381,7 @@ func switchedOff() testCase {
 		composesFull([]string{
 			"network", "gke", "uxp-release", "certmanager-release", "usage-gke-network", "usage-release-gke",
 		}, "True", status),
-		whole("uxp-release", markedReady, withSpec("forProvider.values.upbound.manager", obj{"metering": uxpMetering})),
+		whole("uxp-release", withSpec("forProvider.values.upbound.manager", obj{"metering": uxpMetering})),
 	})
 	switched := merge(fullParameters, obj{
 		"backup": off, "providerVerticalPodAutoscaling": off, "knative": off, "k8gb": off, "argocd": off,
@@ -426,8 +408,8 @@ func gatesOpen() testCase {
 				"k8gb":       delegation,
 				"conditions": waiting(0, 8),
 			})),
-			whole("uxp-release", withUXPArgs(vpaArg), markedReady),
+			whole("uxp-release", withUXPArgs(vpaArg)),
 		},
-		wholeOf(allWithout("uxp-release", "backup-restore"), gates)...,
+		wholeOf(allWithout("uxp-release", "backup-restore"))...,
 	))
 }

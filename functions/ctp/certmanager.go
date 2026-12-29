@@ -14,7 +14,7 @@ type certManager struct{ noValidate }
 
 func (certManager) Build(in *input) (built, error) {
 	resources, err := toComposedResources(in, map[resource.Name]any{
-		keyCertManagerRelease: release(in, readyOnceDeployed(in, keyCertManagerRelease), &helmv1beta1.ReleaseSpecForProvider{
+		keyCertManagerRelease: release(in, nil, &helmv1beta1.ReleaseSpecForProvider{
 			Chart:               chart("cert-manager", "https://charts.jetstack.io", certManagerVersion),
 			Namespace:           ptr.To("cert-manager"),
 			SkipCreateNamespace: ptr.To(false),

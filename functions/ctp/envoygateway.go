@@ -24,7 +24,7 @@ func (envoyGateway) Build(in *input) (built, error) {
 		return built{}, nil
 	}
 	models := map[resource.Name]any{
-		keyEnvoyGatewayRelease: release(in, readyOnceDeployed(in, keyEnvoyGatewayRelease), &helmv1beta1.ReleaseSpecForProvider{
+		keyEnvoyGatewayRelease: release(in, nil, &helmv1beta1.ReleaseSpecForProvider{
 			// There is only an OCI registry.
 			Chart:               chart("gateway-helm", "oci://docker.io/envoyproxy", envoyGatewayVersion),
 			Namespace:           ptr.To(envoyGatewayNamespace),

@@ -57,7 +57,7 @@ func (knative) Build(in *input) (built, error) {
 // gone. For another version of the chart, delete the Release and let it be created
 // again.
 func knativeOperatorRelease(in *input) *helmv1beta1.Release {
-	r := release(in, readyOnceDeployed(in, keyKnativeOperatorRelease), &helmv1beta1.ReleaseSpecForProvider{
+	r := release(in, nil, &helmv1beta1.ReleaseSpecForProvider{
 		Chart:               chart("knative-operator", "https://knative.github.io/operator", knativeOperatorVersion),
 		Namespace:           ptr.To("default"),
 		SkipCreateNamespace: ptr.To(false),
