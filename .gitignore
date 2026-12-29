@@ -223,3 +223,6 @@ _output/
 
 # The function's binary, as go build writes it
 functions/ctp/ctp
+
+# The GCP service account key, copied from gcp-credentials.yaml.example
+examples/install/gcp-credentials.yaml
