@@ -1,0 +1,15 @@
+# The managed resource types that the ControlPlane composition creates itself.
+# Those of the Network and the GKE it composes belong to their configurations.
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  name: configuration-gcp-ctp
+spec:
+  activate:
+  - addresses.compute.gcp.m.upbound.io
+  - bucketiammembers.storage.gcp.m.upbound.io
+  - buckets.storage.gcp.m.upbound.io
+  - objects.kubernetes.m.crossplane.io
+  - releases.helm.m.crossplane.io
+  - serviceaccountiammembers.cloudplatform.gcp.m.upbound.io
+  - serviceaccounts.cloudplatform.gcp.m.upbound.io
