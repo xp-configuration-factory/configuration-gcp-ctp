@@ -13,6 +13,27 @@ spec:
   versions:
   - name: v1alpha1
     referenceable: true
+    additionalPrinterColumns:
+    - name: ID
+      type: string
+      description: ID of the control plane, from which the names of its resources are derived
+      jsonPath: .spec.parameters.id
+    - name: PROJECT
+      type: string
+      description: GCP project of the control plane
+      jsonPath: .spec.parameters.project
+    - name: LOCATION
+      type: string
+      description: GCP region of the control plane
+      jsonPath: .spec.parameters.location
+    - name: VERSION
+      type: string
+      description: Kubernetes version set for the GKE cluster
+      jsonPath: .spec.parameters.version
+    - name: UXP
+      type: string
+      description: UXP Helm chart version set for the control plane
+      jsonPath: .status.controlplane.uxp.version
     schema:
       openAPIV3Schema:
         description: ControlPlane is the Schema for creating GCP GKE clusters configured as Upbound control planes with optional UXP backup.
