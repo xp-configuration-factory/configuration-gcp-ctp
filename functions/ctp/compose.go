@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/crossplane/function-sdk-go/errors"
 	fnv1 "github.com/crossplane/function-sdk-go/proto/v1"
@@ -28,6 +29,51 @@ type built struct {
 	resources map[resource.Name]*resource.DesiredComposed
 	edges     []usageEdge
 	messages  []string // what a closed gate waits for
+}
+
+// gate holds back the first creation of the resources keys: unless it is open,
+// it takes them out of models and returns a message that says what they wait for.
+//
+// One that is observed already stays. Crossplane deletes what is missing from the
+// desired state, so a release that fails once would take everything down that was
+// built on it. What such a resource needs from a status that no longer has it,
+// it takes from its own observed spec.
+func gate(in *input, models map[resource.Name]any, open bool, waitsFor string, keys ...resource.Name) []string {
+	if open {
+		return nil
+	}
+	var waiting []string
+	for _, key := range keys {
+		if _, ok := models[key]; ok && !in.exists(key) {
+			delete(models, key)
+			waiting = append(waiting, string(key))
+		}
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	return []string{enumerate(waiting) + ": composed once " + waitsFor}
+}
+
+// deployment is what a gate waits for that Releases open.
+func deployment(releases ...resource.Name) string {
+	var names []string
+	for _, r := range releases {
+		names = append(names, string(r))
+	}
+	if len(names) == 1 {
+		return names[0] + " is deployed"
+	}
+	return enumerate(names) + " are deployed"
+}
+
+// enumerate is "a", "a and b" or "a, b and c".
+func enumerate(names []string) string {
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // A decorator applies a rule to the whole desired set, once every component

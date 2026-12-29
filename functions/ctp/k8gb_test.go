@@ -4,18 +4,27 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/crossplane/function-sdk-go/resource"
 )
 
 // Both load balancers have to be created with the address, so nothing that makes
-// one is composed before it is reserved.
+// one is composed before it is reserved. Those that are there keep theirs while
+// it isn't reported.
 func TestK8gbWaitsForItsAddress(t *testing.T) {
+	first := settled().but(keyK8gbRelease, nil).but(keyK8gbCoreDNSTCP, nil)
+	noIP := obj{"atProvider": obj{"id": "x"}}
+	replaced := obj{"atProvider": obj{"address": "203.0.113.9"}}
 	cases := map[string]struct {
 		observed observations
 		address  any
 	}{
-		"Reserved":   {settled(), "203.0.113.7"},
-		"NotYet":     {settled().but(keyK8gbAddress, obj{"atProvider": obj{"id": "x"}}), nil},
-		"NotCreated": {settled().but(keyK8gbAddress, nil), nil},
+		"Reserved":            {first, "203.0.113.7"},
+		"NotYet":              {first.but(keyK8gbAddress, noIP), nil},
+		"NotCreated":          {first.but(keyK8gbAddress, nil), nil},
+		"InstalledNoIP":       {installed(t).but(keyK8gbAddress, noIP), "203.0.113.7"},
+		"InstalledNoAddress":  {installed(t).but(keyK8gbAddress, nil), "203.0.113.7"},
+		"InstalledNewAddress": {installed(t).but(keyK8gbAddress, replaced), "203.0.113.9"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -26,8 +35,10 @@ func TestK8gbWaitsForItsAddress(t *testing.T) {
 			if got := at(rsp, keyK8gbCoreDNSTCP, "spec", "forProvider", "manifest", "spec", "loadBalancerIP"); got != tc.address {
 				t.Errorf("address of the Service for TCP: want %v, got %v", tc.address, got)
 			}
-			if composed := at(rsp, keyK8gbRelease, "kind") != nil || at(rsp, keyK8gbCoreDNSTCP, "kind") != nil; composed != (tc.address != nil) {
-				t.Errorf("composed: want %v, got %v", tc.address != nil, composed)
+			for _, key := range []resource.Name{keyK8gbRelease, keyK8gbCoreDNSTCP} {
+				if composed := isComposed(rsp, key); composed != (tc.address != nil) {
+					t.Errorf("%s composed: %v", key, composed)
+				}
 			}
 		})
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -33,7 +34,11 @@ func (in *input) readK8gb(controlPlanes []*unstructured.Unstructured) {
 		return
 	}
 	in.k8gbPeerGeoTags = strings.Join(k8gbPeerGeoTags(in.parameters, controlPlanes), ",")
-	in.k8gbAddress = in.observedString(keyK8gbAddress, "status.atProvider.address")
+	reported := in.observedString(keyK8gbAddress, "status.atProvider.address")
+	in.k8gbAddressReported = reported != ""
+	in.k8gbAddress = cmp.Or(reported,
+		in.observedString(keyK8gbRelease, "spec.forProvider.values.coredns.service.loadBalancerIP"),
+		in.observedString(keyK8gbCoreDNSTCP, "spec.forProvider.manifest.spec.loadBalancerIP"))
 
 	const ingress = "status.atProvider.manifest.status.loadBalancer.ingress[0]"
 	in.coreDNSEndpoint = in.observedString(keyK8gbCoreDNS, ingress+".ip")
@@ -82,19 +87,15 @@ func (k8gb) Build(in *input) (built, error) {
 	})
 	observer.Spec.ManagementPolicies = policyItems[kubernetesv1alpha1.ObjectSpecManagementPoliciesItem]([]string{"Observe"})
 	models := map[resource.Name]any{
-		keyK8gbAddress: k8gbAddress(in),
-		keyK8gbCoreDNS: observer,
+		keyK8gbAddress:    k8gbAddress(in),
+		keyK8gbCoreDNS:    observer,
+		keyK8gbRelease:    k8gbRelease(in),
+		keyK8gbCoreDNSTCP: k8gbCoreDNSTCP(in),
 	}
-
 	// The load balancers have to be created with their address: another one on a
 	// load balancer that runs makes GKE build it again.
-	var messages []string
-	if in.k8gbAddress != "" {
-		models[keyK8gbRelease] = k8gbRelease(in)
-		models[keyK8gbCoreDNSTCP] = k8gbCoreDNSTCP(in)
-	} else {
-		messages = append(messages, "k8gb-release and k8gb-coredns-tcp: composed once k8gb-address reports its IP address")
-	}
+	messages := gate(in, models, in.k8gbAddressReported, "k8gb-address reports its IP address",
+		keyK8gbRelease, keyK8gbCoreDNSTCP)
 	resources, err := toComposedResources(in, models)
 	return built{
 		resources: resources,
@@ -140,6 +141,15 @@ func k8gbServiceAnnotations() map[string]any {
 	return map[string]any{"cloud.google.com/l4-rbs": "enabled"}
 }
 
+// withK8gbAddress gives a CoreDNS Service the reserved address. While that isn't
+// known the field is left out: an empty one would be an update.
+func withK8gbAddress(in *input, service map[string]any) map[string]any {
+	if in.k8gbAddress != "" {
+		service["loadBalancerIP"] = in.k8gbAddress
+	}
+	return service
+}
+
 func k8gbRelease(in *input) *helmv1beta1.Release {
 	annotations := readyOnceDeployed(in, keyK8gbRelease)
 	annotations[externalNameAnnotation] = k8gbHelmRelease
@@ -172,10 +182,7 @@ func k8gbRelease(in *input) *helmv1beta1.Release {
 						"plugins":     []any{map[string]any{"name": "prometheus", "parameters": "0.0.0.0:9153"}},
 					},
 				},
-				"service": map[string]any{
-					"annotations":    k8gbServiceAnnotations(),
-					"loadBalancerIP": in.k8gbAddress,
-				},
+				"service": withK8gbAddress(in, map[string]any{"annotations": k8gbServiceAnnotations()}),
 			},
 		},
 	})
@@ -187,8 +194,12 @@ func k8gbRelease(in *input) *helmv1beta1.Release {
 }
 
 // k8gbCoreDNSTCP is the Service for TCP, beside the chart's for UDP. It is ready
-// once its load balancer has the reserved address.
+// once its load balancer has the reserved address, or any while that isn't known.
 func k8gbCoreDNSTCP(in *input) *kubernetesv1alpha1.Object {
+	hasAddress := "has(i.ip)"
+	if in.k8gbAddress != "" {
+		hasAddress += fmt.Sprintf(` && i.ip == "%s"`, in.k8gbAddress)
+	}
 	o := object(in, map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Service",
@@ -199,9 +210,8 @@ func k8gbCoreDNSTCP(in *input) *kubernetesv1alpha1.Object {
 			// No label app.kubernetes.io/name=coredns: k8gb v0.20.0 takes the first
 			// Service that has it for its own.
 		},
-		"spec": map[string]any{
-			"type":           "LoadBalancer",
-			"loadBalancerIP": in.k8gbAddress,
+		"spec": withK8gbAddress(in, map[string]any{
+			"type": "LoadBalancer",
 			// As in the chart's Service: check it when the chart changes.
 			"selector": map[string]any{
 				"app.kubernetes.io/instance": k8gbHelmRelease,
@@ -210,12 +220,12 @@ func k8gbCoreDNSTCP(in *input) *kubernetesv1alpha1.Object {
 			"ports": []any{
 				map[string]any{"name": "tcp-53", "protocol": "TCP", "port": 53, "targetPort": k8gbCoreDNSPort},
 			},
-		},
+		}),
 	})
 	o.Spec.Readiness = &kubernetesv1alpha1.ObjectSpecReadiness{
 		Policy: ptr.To(kubernetesv1alpha1.ObjectSpecReadinessPolicy("DeriveFromCelQuery")),
-		CelQuery: ptr.To(fmt.Sprintf(`has(object.status.loadBalancer.ingress) && `+
-			`object.status.loadBalancer.ingress.exists(i, has(i.ip) && i.ip == "%s")`, in.k8gbAddress)),
+		CelQuery: ptr.To("has(object.status.loadBalancer.ingress) && " +
+			"object.status.loadBalancer.ingress.exists(i, " + hasAddress + ")"),
 	}
 	return o
 }

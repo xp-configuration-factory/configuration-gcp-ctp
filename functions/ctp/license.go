@@ -55,4 +55,5 @@ func (license) Build(in *input) (built, error) {
 	return built{resources: resources}, err
 }
 
-const waitsForLicense = "composed once uxp-license is ready"
+// licenseReady is what a gate waits for that the license opens.
+const licenseReady = "uxp-license is ready"

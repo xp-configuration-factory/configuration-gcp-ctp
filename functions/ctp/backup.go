@@ -50,7 +50,7 @@ func backupConfigName(in *input) string { return in.id + "-backup" }
 // backupBucket is created when it is missing. Without Delete in its policies the
 // backups survive their control plane, unless the XR says that they go with it.
 func backupBucket(in *input) *storagev1beta1.Bucket {
-	policies := []string{"Observe", "Create", "Update", "LateInitialize"}
+	policies := allButDelete
 	if !in.backup.retain {
 		policies = []string{"*"}
 	}

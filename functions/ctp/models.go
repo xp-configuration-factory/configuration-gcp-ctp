@@ -60,6 +60,18 @@ func object(in *input, manifest map[string]any) *kubernetesv1alpha1.Object {
 	}
 }
 
+// allButDelete are the management policies of a resource whose deletion leaves
+// alone what it stands for.
+var allButDelete = []string{"Observe", "Create", "Update", "LateInitialize"}
+
+// patched is an object that a Helm release installed, of which the manifest has
+// only what is added. Its Object never deletes it.
+func patched(in *input, manifest map[string]any) *kubernetesv1alpha1.Object {
+	o := object(in, manifest)
+	o.Spec.ManagementPolicies = policyItems[kubernetesv1alpha1.ObjectSpecManagementPoliciesItem](allButDelete)
+	return o
+}
+
 // A configRef is the providerConfigRef of a model.
 type configRef interface {
 	~struct {

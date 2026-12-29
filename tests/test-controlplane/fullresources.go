@@ -279,6 +279,8 @@ func addBackupAccess(c *catalog) {
 		"role":      "roles/storage.objectAdmin",
 		"member":    "serviceAccount:" + fullBackupEmail,
 	})
+	// Both patch what the chart of UXP installed, so neither may delete it.
+	neverDeleted := withSpec("managementPolicies", list{"Observe", "Create", "Update", "LateInitialize"})
 	c.inCluster("backup-sa", "my-ctp-backup-sa", obj{
 		"apiVersion": "v1",
 		"kind":       "ServiceAccount",
@@ -287,7 +289,7 @@ func addBackupAccess(c *catalog) {
 			"namespace":   "crossplane-system",
 			"annotations": obj{"iam.gke.io/gcp-service-account": fullBackupEmail},
 		},
-	})
+	}, neverDeleted)
 	c.inCluster("controller-restart", "my-ctp-controller-restart", obj{
 		"apiVersion": "apps/v1",
 		"kind":       "Deployment",
@@ -296,7 +298,7 @@ func addBackupAccess(c *catalog) {
 			"namespace":   "crossplane-system",
 			"annotations": obj{"kubectl.kubernetes.io/restartedAt": "{{ now }}"},
 		},
-	})
+	}, neverDeleted)
 }
 
 // The license, and the UXP features that need one.

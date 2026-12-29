@@ -179,6 +179,10 @@ func composedNames(rsp *fnv1.RunFunctionResponse) []string {
 	return slices.Sorted(maps.Keys(rsp.GetDesired().GetResources()))
 }
 
+func isComposed(rsp *fnv1.RunFunctionResponse, key resource.Name) bool {
+	return rsp.GetDesired().GetResources()[string(key)] != nil
+}
+
 // at reads a value of a composed resource, or nil.
 func at(rsp *fnv1.RunFunctionResponse, key resource.Name, path ...string) any {
 	return dig(rsp.GetDesired().GetResources()[string(key)].GetResource().AsMap(), path...)
@@ -293,26 +297,29 @@ func TestGateMessages(t *testing.T) {
 				"argocd-gateway and argocd-httproute: composed once envoy-gateway-release is deployed",
 				"argocd-issuer and argocd-cert: composed once certmanager-release is deployed",
 				"argocd-app: composed once argocd-release is deployed",
-				"backup-identity, backup-wi-binding, backup-bucket-role, backup-sa, controller-restart, backup-restore: composed once uxp-release is deployed",
+				"backup-identity, backup-wi-binding, backup-bucket-role, backup-sa, controller-restart and backup-restore: composed once uxp-release is deployed",
 				license,
-				"knative-operator-release: composed once uxp-license is ready",
+				"knative-operator-release, knative-serving-ns and knative-serving-cr: composed once uxp-license is ready",
 				"upbound-runtime-config: composed once vpa-release is deployed or knative-serving-cr serves",
 			},
 		},
 		"NothingToRestore": {
 			parameters: with(everything(), obj{"backup": backup}),
-			o:          options{observed: settled().but(keyUXPRelease, obj{})},
-			want:       []string{"backup-identity, backup-wi-binding, backup-bucket-role, backup-sa, controller-restart: composed once uxp-release is deployed"},
+			o: options{observed: settled().but(keyUXPRelease, obj{}).
+				but(keyBackupIdentity, nil).but(keyBackupWorkloadIdentity, nil).but(keyBackupBucketRole, nil).
+				but(keyBackupServiceAccount, nil).but(keyControllerRestart, nil).but(keyBackupRestore, nil)},
+			want: []string{"backup-identity, backup-wi-binding, backup-bucket-role, backup-sa and controller-restart: composed once uxp-release is deployed"},
 		},
 		"KnativeWaitsForItsOperator": {
 			parameters: everything(),
-			o:          options{observed: settled().but(keyKnativeOperatorRelease, obj{})},
-			want:       []string{"knative-serving-ns and knative-serving-cr: composed once certmanager-release and knative-operator-release are deployed"},
+			o: options{observed: settled().but(keyKnativeOperatorRelease, obj{}).
+				but(keyKnativeServingNamespace, nil).but(keyKnativeServing, nil)},
+			want: []string{"knative-serving-ns and knative-serving-cr: composed once certmanager-release and knative-operator-release are deployed"},
 		},
 		"LicenseWithheld": {
 			parameters: with(everything(), obj{"knative": nil}),
 			o: options{
-				observed: settled().but(keyLicenseSecret, nil).but(keyLicense, nil),
+				observed: settled().but(keyLicenseSecret, nil).but(keyLicense, nil).but(keyVPARelease, nil),
 				peers:    []obj{claimant("a", "other", "2026-01-01T00:00:00Z", "licenses")},
 			},
 			want: []string{"uxp-license-secret and uxp-license: composed once ControlPlane a/other no longer claims the license Secret", license},
@@ -331,8 +338,9 @@ func TestGateMessages(t *testing.T) {
 	}
 }
 
-// managementPolicies reaches the Network and the GKE, and nothing else. Three
-// resources have policies of their own.
+// managementPolicies reaches the Network and the GKE, and nothing else. Five
+// resources have policies of their own. The two that patch what UXP's chart
+// installed never delete it.
 func TestManagementPolicies(t *testing.T) {
 	policies := func(p ...any) []any { return p }
 	retained := policies("Observe", "Create", "Update", "LateInitialize")
@@ -359,6 +367,8 @@ func TestManagementPolicies(t *testing.T) {
 					want, path = tc.all, []string{"spec", "parameters", "managementPolicies"}
 				case keyBackupBucket:
 					want = tc.bucket
+				case keyBackupServiceAccount, keyControllerRestart:
+					want = policies("Observe", "Create", "Update", "LateInitialize")
 				case keyK8gbCoreDNS:
 					want = policies("Observe")
 				case keyKnativeOperatorRelease:

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+
 	"k8s.io/utils/ptr"
 
 	"github.com/crossplane/function-sdk-go/resource"
@@ -47,14 +49,17 @@ func (uxp) Build(in *input) (built, error) {
 	}, err
 }
 
-// featureArgs turn on the features of UXP that are installed and licensed.
+// featureArgs turn on the features of UXP once they are installed and licensed.
+// One that is on stays on until the user switches it off.
 func featureArgs(in *input) []string {
+	on := in.observedStrings(keyUXPRelease, "spec.forProvider.values.upbound.manager.args")
 	var args []string
-	if in.vpa.enabled && in.deployed[keyVPARelease] && in.licensed {
-		args = append(args, "--enable-provider-vpa")
+	add := func(arg string, enabled, installed bool) {
+		if enabled && (installed && in.licensed || slices.Contains(on, arg)) {
+			args = append(args, arg)
+		}
 	}
-	if in.knative.enabled && in.knativeServes && in.licensed {
-		args = append(args, "--enable-knative-runtime")
-	}
+	add("--enable-provider-vpa", in.vpa.enabled, in.deployed[keyVPARelease])
+	add("--enable-knative-runtime", in.knative.enabled, in.knativeServes)
 	return args
 }

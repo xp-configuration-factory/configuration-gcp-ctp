@@ -17,16 +17,15 @@ func (podAutoscaler) Build(in *input) (built, error) {
 	if !in.vpa.enabled {
 		return built{}, nil
 	}
-	if !in.licensed {
-		return built{messages: []string{"vpa-release: " + waitsForLicense}}, nil
-	}
-	resources, err := toComposedResources(in, map[resource.Name]any{
+	models := map[resource.Name]any{
 		keyVPARelease: release(in, nil, &helmv1beta1.ReleaseSpecForProvider{
 			Chart:               chart("vpa", "https://charts.fairwinds.com/stable", vpaVersion),
 			Namespace:           ptr.To("kube-system"),
 			SkipCreateNamespace: ptr.To(false),
 			Wait:                ptr.To(true),
 		}),
-	})
-	return built{resources: resources}, err
+	}
+	messages := gate(in, models, in.licensed, licenseReady, keyVPARelease)
+	resources, err := toComposedResources(in, models)
+	return built{resources: resources, messages: messages}, err
 }

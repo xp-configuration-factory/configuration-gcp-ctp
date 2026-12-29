@@ -17,19 +17,15 @@ func (knative) Build(in *input) (built, error) {
 	if !in.knative.enabled {
 		return built{}, nil
 	}
-	if !in.licensed {
-		return built{messages: []string{"knative-operator-release: " + waitsForLicense}}, nil
-	}
-	models := map[resource.Name]any{keyKnativeOperatorRelease: knativeOperatorRelease(in)}
-	var messages []string
-	if in.knativeInstallable {
+	models := map[resource.Name]any{
+		keyKnativeOperatorRelease: knativeOperatorRelease(in),
 		// The operator doesn't create the namespace.
-		models[keyKnativeServingNamespace] = object(in, map[string]any{
+		keyKnativeServingNamespace: object(in, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Namespace",
 			"metadata":   map[string]any{"name": knativeServingNamespace},
-		})
-		models[keyKnativeServing] = object(in, map[string]any{
+		}),
+		keyKnativeServing: object(in, map[string]any{
 			"apiVersion": "operator.knative.dev/v1beta1",
 			"kind":       "KnativeServing",
 			"metadata":   map[string]any{"name": "knative-serving", "namespace": knativeServingNamespace},
@@ -38,10 +34,15 @@ func (knative) Build(in *input) (built, error) {
 					"network": map[string]any{"auto-tls": "Enabled", "http-protocol": "Redirected"},
 				},
 			},
-		})
+		}),
+	}
+	var messages []string
+	if !in.licensed {
+		messages = gate(in, models, false, licenseReady,
+			keyKnativeOperatorRelease, keyKnativeServingNamespace, keyKnativeServing)
 	} else {
-		messages = append(messages, waitsForDeployment("knative-serving-ns and knative-serving-cr",
-			keyCertManagerRelease, keyKnativeOperatorRelease))
+		messages = gate(in, models, in.knativeInstallable, deployment(keyCertManagerRelease, keyKnativeOperatorRelease),
+			keyKnativeServingNamespace, keyKnativeServing)
 	}
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err

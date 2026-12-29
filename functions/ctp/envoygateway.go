@@ -31,14 +31,11 @@ func (envoyGateway) Build(in *input) (built, error) {
 			SkipCreateNamespace: ptr.To(false),
 			Wait:                ptr.To(true),
 		}),
+		keyEnvoyProxy:   object(in, envoyProxy()),
+		keyGatewayClass: object(in, gatewayClass()),
 	}
-	var messages []string
-	if in.deployed[keyEnvoyGatewayRelease] {
-		models[keyEnvoyProxy] = object(in, envoyProxy())
-		models[keyGatewayClass] = object(in, gatewayClass())
-	} else {
-		messages = append(messages, waitsForDeployment("envoy-proxy-config and gateway-class", keyEnvoyGatewayRelease))
-	}
+	messages := gate(in, models, in.deployed[keyEnvoyGatewayRelease], deployment(keyEnvoyGatewayRelease),
+		keyEnvoyProxy, keyGatewayClass)
 	resources, err := toComposedResources(in, models)
 	return built{
 		resources: resources,

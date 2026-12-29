@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"k8s.io/utils/ptr"
 
@@ -23,17 +22,6 @@ type backupAccess struct{ noValidate }
 func (backupAccess) Build(in *input) (built, error) {
 	if !in.backup.enabled {
 		return built{}, nil
-	}
-	restores := in.backup.restoreBucket != "" && in.backup.restoreName != ""
-	if !in.deployed[keyUXPRelease] {
-		waiting := []string{
-			string(keyBackupIdentity), string(keyBackupWorkloadIdentity), string(keyBackupBucketRole),
-			string(keyBackupServiceAccount), string(keyControllerRestart),
-		}
-		if restores {
-			waiting = append(waiting, string(keyBackupRestore))
-		}
-		return built{messages: []string{waitsForDeployment(strings.Join(waiting, ", "), keyUXPRelease)}}, nil
 	}
 	models := map[resource.Name]any{
 		keyBackupIdentity: &cloudplatformv1beta1.ServiceAccount{
@@ -72,7 +60,7 @@ func (backupAccess) Build(in *input) (built, error) {
 		// These two patch what the chart of UXP installed: the first gives the
 		// controller its Google service account, the second is meant to restart it,
 		// so that its pod gets a token for that.
-		keyBackupServiceAccount: object(in, map[string]any{
+		keyBackupServiceAccount: patched(in, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "ServiceAccount",
 			"metadata": map[string]any{
@@ -81,7 +69,7 @@ func (backupAccess) Build(in *input) (built, error) {
 				"annotations": map[string]any{"iam.gke.io/gcp-service-account": in.backupAccountEmail()},
 			},
 		}),
-		keyControllerRestart: object(in, map[string]any{
+		keyControllerRestart: patched(in, map[string]any{
 			"apiVersion": "apps/v1",
 			"kind":       "Deployment",
 			"metadata": map[string]any{
@@ -92,7 +80,7 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		}),
 	}
-	if restores {
+	if in.backup.restoreBucket != "" && in.backup.restoreName != "" {
 		models[keyBackupRestore] = object(in, map[string]any{
 			"apiVersion": backupAPI,
 			"kind":       "Restore",
@@ -103,6 +91,9 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		})
 	}
+	messages := gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
+		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupServiceAccount, keyControllerRestart,
+		keyBackupRestore)
 	resources, err := toComposedResources(in, models)
-	return built{resources: resources}, err
+	return built{resources: resources, messages: messages}, err
 }

@@ -25,6 +25,11 @@ A component depends only on the input, never on another component, so the order 
 
 - A new resource needs an entry in `names.go`. Another composition resource name or `metadata.name` for an existing one deletes
   the live resource and creates a new one.
+- A resource that waits for something goes through `gate` (`compose.go`), which holds back only its first creation. One that is
+  there stays when the gate closes again, because Crossplane deletes what the function leaves out. What it needs from a status
+  that is gone, it takes from its own observed spec. Only the user's switch removes it.
+- An `Object` that patches what a Helm release installed is `patched` (`models.go`): without `Delete` in its policies, or it would
+  delete that when it goes.
 - The id of the backup's Google service account (`backupAccountID` in `params.go`) has to stay the same for the same
   `spec.parameters.id`. Another id is another account, and the backups lose their access.
 - `status.controlplane.license` is also an input: the other `ControlPlane`s read it to decide whose license a Secret is.

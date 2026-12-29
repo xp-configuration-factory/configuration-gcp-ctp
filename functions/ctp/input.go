@@ -2,8 +2,6 @@ package main
 
 import (
 	"cmp"
-	"fmt"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -55,9 +53,11 @@ type input struct {
 
 	k8gbPeerGeoTags string // comma-separated
 	// k8gbAddress is the reserved IP address of k8gb's CoreDNS, empty until it is
-	// reserved.
-	k8gbAddress     string
-	coreDNSEndpoint string
+	// reserved. It stays while a load balancer has it, also when k8gb-address
+	// doesn't report it, which is what k8gbAddressReported says.
+	k8gbAddress         string
+	k8gbAddressReported bool
+	coreDNSEndpoint     string
 
 	lookups map[string]*fnv1.ResourceSelector
 }
@@ -140,6 +140,15 @@ func (in *input) observedString(name resource.Name, path string) string {
 	return stringAt(in.observed[name].Resource.Object, path)
 }
 
+// observedStrings is nil when the resource or the list isn't there.
+func (in *input) observedStrings(name resource.Name, path string) []string {
+	if !in.exists(name) {
+		return nil
+	}
+	list, _ := fieldpath.Pave(in.observed[name].Resource.Object).GetStringArray(path)
+	return list
+}
+
 // stringAt is empty when the field isn't there.
 func stringAt(object map[string]any, path string) string {
 	s, _ := fieldpath.Pave(object).GetString(path)
@@ -155,17 +164,4 @@ func hasTrueCondition(object map[string]any, path, conditionType string) bool {
 		}
 	}
 	return false
-}
-
-// waitsForDeployment is the message of a gate that a Release opens.
-func waitsForDeployment(what string, releases ...resource.Name) string {
-	var names []string
-	for _, r := range releases {
-		names = append(names, string(r))
-	}
-	verb := "is"
-	if len(names) > 1 {
-		verb = "are"
-	}
-	return fmt.Sprintf("%s: composed once %s %s deployed", what, strings.Join(names, " and "), verb)
 }

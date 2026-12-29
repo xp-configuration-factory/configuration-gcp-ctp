@@ -1,7 +1,7 @@
 package main
 
 // The control plane with every add-on on, in the states it goes through: with nothing observed, with every gate open,
-// settled, and settled with one gate closed. What it composes is in fullresources.go.
+// settled, settled with one gate closed again, and with everything switched off. What it composes is in fullresources.go.
 //
 // The XR's name, its id and its namespace differ, and so does every parameter from its default and from every other
 // one. The names of the composed resources come from the id, their namespace from the XR.
@@ -50,29 +50,38 @@ func statusOf(key string) obj {
 	return fullStatus[key]
 }
 
-// fullObserved is the resource with this status and these conditions, as Crossplane reads it back.
-func fullObserved(key string, status obj, conditions ...any) obj {
-	if len(conditions) > 0 {
-		status = merge(status, obj{"conditions": list(conditions)})
-	}
+// fullObserved is the resource as Crossplane reads it back, with these fields besides its identity.
+func fullObserved(key string, fields obj) obj {
 	r := fullResources.get(key)
-	return observedIn(fullNamespace, r.resourceType, r.name, key, obj{"status": status})
+	return observedIn(fullNamespace, r.resourceType, r.name, key, fields)
 }
 
-// settled is everything there, synced and ready.
-func settled() list {
+// settled is everything there, with the spec that the function gave it, synced and ready.
+func settled() list { return settledExcept("", nil) }
+
+// settledExcept is settled, but for the resource closed: it has this status instead.
+func settledExcept(closed string, closedStatus obj) list {
 	out := make(list, 0, len(fullResources.keys))
 	for _, key := range fullResources.keys {
-		out = append(out, fullObserved(key, statusOf(key), isReady(), isSynced()))
+		status := merge(statusOf(key), obj{"conditions": list{isReady(), isSynced()}})
+		if key == closed {
+			status = closedStatus
+		}
+		out = append(out, fullObserved(key, obj{"spec": settledSpec(key), "status": status}))
 	}
 	return out
 }
 
-// settledBut is settled, with this in place of what is observed of the resource key.
-func settledBut(key string, changed obj) list {
-	out := settled()
-	out[slices.Index(fullResources.keys, key)] = changed
-	return out
+// settledSpec is the spec that the function gave the resource.
+func settledSpec(key string) obj {
+	r := fullResources.get(key)
+	for _, opt := range onceSettled[key] {
+		opt(&r)
+	}
+	if r.resourceType == releaseType {
+		withSpec("forProvider.chart.version", "1.2.3")(&r) // not anyValue
+	}
+	return r.spec
 }
 
 // --- What is expected ---
@@ -138,7 +147,25 @@ const (
 	knativeArg = "--enable-knative-runtime"
 )
 
-var withBothFeatures = withCapabilities("ProviderVPA", "FunctionKnativeRuntime")
+// onceSettled is what differs from fullresources.go once everything is there.
+var onceSettled = map[string][]option{
+	"uxp-release":            {withUXPArgs(vpaArg, knativeArg)},
+	"upbound-runtime-config": {withCapabilities("ProviderVPA", "FunctionKnativeRuntime")},
+}
+
+// allOnceSettled expects every resource whole, as it is once everything is there. The release failed, if there is one,
+// isn't marked as ready.
+func allOnceSettled(failed string) list {
+	out := make(list, 0, len(fullResources.keys))
+	for _, key := range fullResources.keys {
+		opts := slices.Clone(onceSettled[key])
+		if key != failed && slices.Contains(markedOnceDeployed, key) {
+			opts = append(opts, markedReady)
+		}
+		out = append(out, whole(key, opts...))
+	}
+	return out
+}
 
 // composesFull expects the XR to compose exactly these resources, to be Ready or not, and to have this status, whole.
 func composesFull(keys []string, ready string, controlplane obj) obj {
@@ -169,7 +196,7 @@ func allWithout(missing ...string) []string {
 	})
 }
 
-// What waits for a release, the license or the address.
+// What waits for its first creation: for a release, the license or the address.
 var (
 	behindUXP = []string{
 		"backup-identity", "backup-wi-binding", "backup-bucket-role", "backup-sa", "controller-restart",
@@ -269,14 +296,20 @@ func fullCase(name string, observed, expected list) testCase {
 	}
 }
 
-// releaseFailed is settled, then the release key fails: it is no longer marked as ready, and what waits for it drops
-// out of the render, which deletes it.
-func releaseFailed(name, key string, behind []string, expected ...any) testCase {
-	failed := fullObserved(key, obj{"atProvider": obj{"state": "failed"}}, notReady(), isSynced())
-	return fullCase(name, settledBut(key, failed), append(list{
-		composesFull(allWithout(behind...), "False",
-			merge(oneNotReady, obj{"uxp": uxpStatus(key != "uxp-release")})),
-	}, expected...))
+// gateClosed is the settled control plane, of which then the resource key isn't ready and reports nothing else but
+// this. Crossplane deletes what drops out of the render, so nothing may: every resource stays, as it is.
+func gateClosed(name, key string, reported obj) testCase {
+	return fullCase(name,
+		settledExcept(key, merge(reported, obj{"conditions": list{notReady(), isSynced()}})),
+		append(list{
+			composesFull(fullResources.keys, "False",
+				merge(oneNotReady, obj{"uxp": uxpStatus(key != "uxp-release")})),
+		}, allOnceSettled(key)...))
+}
+
+// releaseFailed closes the gate of a release.
+func releaseFailed(name, key string) testCase {
+	return gateClosed(name, key, obj{"atProvider": obj{"state": "failed"}})
 }
 
 func fullCases() []testCase {
@@ -289,45 +322,53 @@ func fullCases() []testCase {
 		gatesOpen(),
 		// All is there: every resource whole once more, and the status.
 		fullCase("full-settled", settled(), append(
-			list{
-				composesFull(fullResources.keys, "True", settledStatus),
-				whole("uxp-release", withUXPArgs(vpaArg, knativeArg), markedReady),
-				whole("upbound-runtime-config", withBothFeatures),
-			},
-			wholeOf(allWithout("uxp-release", "upbound-runtime-config"), fullResources.keys)...,
+			list{composesFull(fullResources.keys, "True", settledStatus)},
+			allOnceSettled("")...,
 		)),
 
-		// What closes a gate. UXP's arguments and capabilities go one by one with the features.
-		releaseFailed("full-uxp-failed", "uxp-release", behindUXP,
-			whole("uxp-release", withUXPArgs(vpaArg, knativeArg))),
-		releaseFailed("full-envoy-gateway-failed", "envoy-gateway-release", behindEnvoyGateway,
-			whole("envoy-gateway-release")),
-		releaseFailed("full-cert-manager-failed", "certmanager-release", behindCertManager,
-			whole("certmanager-release"),
-			whole("uxp-release", withUXPArgs(vpaArg), markedReady),
-			whole("upbound-runtime-config")),
-		releaseFailed("full-argocd-failed", "argocd-release", behindArgoCD,
-			whole("argocd-release")),
-		releaseFailed("full-knative-operator-failed", "knative-operator-release", behindKnativeOperator,
-			whole("knative-operator-release"),
-			whole("uxp-release", withUXPArgs(vpaArg), markedReady),
-			whole("upbound-runtime-config")),
-		// UXP loses the arguments of the licensed features, but its configuration keeps them.
-		fullCase("full-license-not-ready",
-			settledBut("uxp-license", fullObserved("uxp-license", nil, notReady(), isSynced())),
-			list{
-				composesFull(allWithout(behindLicense...), "False", oneNotReady),
-				whole("uxp-release", markedReady),
-				whole("upbound-runtime-config", withBothFeatures),
-			}),
-		// The parent zone loses its delegation too.
+		releaseFailed("full-uxp-failed", "uxp-release"),
+		releaseFailed("full-envoy-gateway-failed", "envoy-gateway-release"),
+		releaseFailed("full-cert-manager-failed", "certmanager-release"),
+		releaseFailed("full-argocd-failed", "argocd-release"),
+		releaseFailed("full-autoscaler-failed", "vpa-release"),
+		releaseFailed("full-knative-operator-failed", "knative-operator-release"),
+		gateClosed("full-knative-not-serving", "knative-serving-cr", nil),
+		gateClosed("full-license-not-ready", "uxp-license", nil),
+		// The load balancers keep their address, and the parent zone its delegation.
 		fullCase("full-address-missing",
-			settledBut("k8gb-address", fullObserved("k8gb-address", nil, isReady(), isSynced())),
-			list{
-				composesFull(allWithout(behindAddress...), "True",
-					merge(settledStatus, obj{"k8gb": merge(noDelegation, coreDNSEndpoint)})),
-			}),
+			settledExcept("k8gb-address", obj{"conditions": list{isReady(), isSynced()}}),
+			append(
+				list{composesFull(fullResources.keys, "True", settledStatus)},
+				allOnceSettled("")...,
+			)),
+
+		switchedOff(),
 	}
+}
+
+// switchedOff has everything there, and an XR that asks for none of the add-ons any more, nor for a license. What was
+// theirs goes.
+func switchedOff() testCase {
+	off := obj{"enabled": "no"}
+	status := merge(settledStatus, obj{
+		"providerVerticalPodAutoscaling": off,
+		"knative":                        off,
+		"k8gb":                           off,
+	})
+	delete(status, "backup")
+	delete(status, "license")
+	c := fullCase("full-switched-off", settled(), list{
+		composesFull([]string{
+			"network", "gke", "uxp-release", "certmanager-release", "usage-gke-network", "usage-release-gke",
+		}, "True", status),
+		whole("uxp-release", markedReady),
+	})
+	switched := merge(fullParameters, obj{
+		"backup": off, "providerVerticalPodAutoscaling": off, "knative": off, "k8gb": off, "argocd": off,
+	})
+	delete(switched, "license")
+	c.xr = controlPlane(obj{"name": "my-xr", "namespace": fullNamespace}, switched)
+	return c
 }
 
 // gatesOpen has every resource, whole. Only what opens the gates is observed, so that the other names are the
@@ -335,9 +376,9 @@ func fullCases() []testCase {
 func gatesOpen() testCase {
 	var observed list
 	for _, key := range gates {
-		observed = append(observed, fullObserved(key, statusOf(key)))
+		observed = append(observed, fullObserved(key, obj{"status": statusOf(key)}))
 	}
-	observed = append(observed, fullObserved("uxp-license", nil, isReady()))
+	observed = append(observed, fullObserved("uxp-license", obj{"status": obj{"conditions": list{isReady()}}}))
 
 	return fullCase("full-gates-open", observed, append(
 		list{
