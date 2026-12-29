@@ -247,7 +247,10 @@ func waiting(ready, total int) list {
 
 func uxpStatus(ready bool) obj { return obj{"version": "2.3.0-up.2", "ready": ready} }
 
-const fullNSName = "gslb-ns-eu-one-gslb-apps.example.org"
+const (
+	fullNSName  = "gslb-ns-eu-one-gslb-apps.example.org"
+	fullCreated = "2026-04-30T09:15:42Z"
+)
 
 var (
 	noDelegation = obj{"enabled": "yes", "nsName": fullNSName}
@@ -258,7 +261,7 @@ var (
 	coreDNSEndpoint = obj{"coreDNSEndpoint": "203.0.113.20"}
 
 	firstStatus = obj{
-		"created": "",
+		"created": fullCreated,
 		"uxp":     uxpStatus(false),
 		"backup": obj{
 			"enabled":             "yes",
@@ -303,7 +306,7 @@ var (
 func fullCase(name string, observed, expected list) testCase {
 	return testCase{
 		name:     name,
-		xr:       controlPlane(obj{"name": "my-xr", "namespace": fullNamespace}, fullParameters),
+		xr:       controlPlane(created("my-xr", fullNamespace, fullCreated), fullParameters),
 		observed: observed,
 		expected: expected,
 	}
@@ -383,7 +386,7 @@ func switchedOff() testCase {
 		"backup": off, "providerVerticalPodAutoscaling": off, "knative": off, "k8gb": off, "argocd": off,
 	})
 	delete(switched, "license")
-	c.xr = controlPlane(obj{"name": "my-xr", "namespace": fullNamespace}, switched)
+	c.xr = controlPlane(created("my-xr", fullNamespace, fullCreated), switched)
 	return c
 }
 

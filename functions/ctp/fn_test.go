@@ -417,6 +417,32 @@ func TestDeployedReleasesAreAnnotated(t *testing.T) {
 	}
 }
 
+// status.controlplane.created is the time the API server gave the XR. Before that
+// there is no such key: an empty string is no time.
+func TestStatusCreated(t *testing.T) {
+	cases := map[string]struct {
+		timestamp any
+		want      any
+	}{
+		"Created":       {"2026-03-02T08:07:06Z", "2026-03-02T08:07:06Z"},
+		"NoTimestamp":   {nil, nil},
+		"NullTimestamp": {json.RawMessage("null"), nil},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			xr := controlPlane("platform", "my-xr", everything())
+			if tc.timestamp != nil {
+				xr["metadata"].(obj)["creationTimestamp"] = tc.timestamp
+			}
+			cp, _ := status(run(t, nil, options{xr: xr})).(map[string]any)
+			got, there := cp["created"]
+			if got != tc.want || there != (tc.want != nil) {
+				t.Errorf("status.controlplane.created: want %v, got %v (there: %t)", tc.want, got, there)
+			}
+		})
+	}
+}
+
 // The lookup is asked for only where something reads it. Its set of labels is
 // empty but there: without any criterion Crossplane refuses the selector.
 func TestLookup(t *testing.T) {

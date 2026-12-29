@@ -116,9 +116,8 @@ func basicCases() []testCase {
 						"replayDeletion": true,
 					}),
 				},
-				// Nothing else, and the whole status.
+				// Nothing else, and the whole status. It has no created, as the XR has no creationTimestamp.
 				expectXR(merge(composes(smallest...), status(exact(obj{
-					"created":   "",
 					"uxp":       obj{"version": "2.2.1-up.1", "ready": false},
 					"resources": obj{"total": 0, "synced": 0, "ready": 0, "syncedAndReady": 0},
 					"nodes":     obj{"machineType": "e2-standard-2"},
@@ -150,7 +149,6 @@ func basicCases() []testCase {
 			expected: list{
 				expect(gkeType, "test-cp", parameters(obj{"nodes": obj{"count": 2, "instanceType": "e2-standard-8"}})),
 				expectXR(merge(composes(smallest...), status(exact(obj{
-					"created":                        "",
 					"uxp":                            obj{"version": "2.2.1-up.1", "ready": false},
 					"resources":                      obj{"total": 1, "synced": 0, "ready": 0, "syncedAndReady": 0},
 					"nodes":                          obj{"machineType": "e2-standard-8", "currentMachineType": "e2-standard-4"},

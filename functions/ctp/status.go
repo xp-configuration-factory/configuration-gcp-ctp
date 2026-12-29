@@ -17,14 +17,15 @@ import (
 // by whoever delegates the zone.
 func statusOf(in *input) (map[string]any, error) {
 	status := gcpv1alpha1.ControlPlaneStatusControlplane{
-		// Nothing says yet when the XR was created.
-		Created:    ptr.To(""),
 		Uxp:        &gcpv1alpha1.ControlPlaneStatusControlplaneUxp{Version: ptr.To(in.uxpVersion), Ready: ptr.To(in.deployed[keyUXPRelease])},
 		Backup:     backupStatus(in),
 		Resources:  resourcesStatus(in),
 		Nodes:      &gcpv1alpha1.ControlPlaneStatusControlplaneNodes{MachineType: ptr.To(ptr.Deref(in.machineType, ""))},
 		K8Gb:       k8gbStatus(in),
 		Conditions: conditions(in),
+	}
+	if in.created != "" {
+		status.Created = ptr.To(in.created)
 	}
 	if in.runningMachineType != "" {
 		status.Nodes.CurrentMachineType = ptr.To(in.runningMachineType)
