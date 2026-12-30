@@ -131,14 +131,22 @@ spec:
                           backed up, and the BackupLocationMissing condition in
                           status.controlplane.conditions says so. Taking it out
                           later deletes neither the bucket nor the access to it.
+                          After a change to another bucket, that one is created if
+                          missing and UXP gets access to it. The old bucket stays with
+                          its backups, whatever retainOnDelete says, but nothing manages
+                          it any more, and UXP loses its access to it, except for read
+                          access if it is installFrom.location. Existing backups aren't
+                          copied.
                         pattern: '^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$'
                       retainOnDelete:
                         type: string
                         description: >-
                           Keep the backup bucket (and the backups in it) when this
                           ControlPlane is deleted ("yes", default). "no" deletes it
-                          with the ControlPlane, backups included; use it for test or
-                          throwaway control planes.
+                          with the ControlPlane, or when backup is disabled, backups
+                          included; use it for test or throwaway control planes. That is
+                          the bucket of the current location only: one of an earlier
+                          location stays, and you have to delete it yourself.
                         default: "yes"
                         enum: ["yes", "no"]
                       schedule:
