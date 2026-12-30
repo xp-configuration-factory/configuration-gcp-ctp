@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -39,6 +40,9 @@ type input struct {
 	// empty until it does.
 	createdAccountEmail string
 
+	// reportedBucket is the bucket that the provider reports for backup-bucket, empty
+	// until it has found or created one. The external name can be another already.
+	reportedBucket string
 	// roleBucket is the bucket that backup-bucket-role is for, empty until that is
 	// there.
 	roleBucket string
@@ -129,15 +133,19 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 	return in, nil
 }
 
-// readBucket reads which bucket UXP has access to, and finds the bucket of a
-// backup that no longer has a location. What is there of the backup stays, and
-// needs its name.
+// readBucket reads which bucket backup-bucket is for and which one UXP has access
+// to, and finds the bucket of a backup that no longer has a location. What is there
+// of the backup stays, and needs its name.
 func (in *input) readBucket() {
+	// The id is the name, or <project>/<name>, which is what the provider asks for.
+	id := in.observedString(keyBackupBucket, "status.atProvider.id")
+	in.reportedBucket = id[strings.LastIndex(id, "/")+1:]
 	in.roleBucket = in.observedString(keyBackupBucketRole, "spec.forProvider.bucket")
 	if in.backup.located() {
 		return
 	}
 	in.backup.bucket = cmp.Or(
+		in.reportedBucket,
 		in.observedString(keyBackupBucket, "metadata.annotations["+externalNameAnnotation+"]"),
 		in.observedString(keyBackupBucket, "metadata.name"),
 		in.observedString(keyBackupConfig, "spec.forProvider.manifest.spec.objectStorage.bucket"),
@@ -162,9 +170,7 @@ func (in *input) readRestore() {
 
 	// The Object loses the manifest when the Restore is deleted in the cluster. Then
 	// its policies tell: they have no Create once there was one.
-	policies := in.observedStrings(keyBackupRestore, "spec.managementPolicies")
-	watches := len(policies) > 0 && !slices.Contains(policies, "Create") && !slices.Contains(policies, "*")
-	in.restored = watches || in.observedObject(keyBackupRestore, "status.atProvider.manifest") != nil
+	in.restored = in.forbids(keyBackupRestore, "Create") || in.observedObject(keyBackupRestore, "status.atProvider.manifest") != nil
 }
 
 func readParameters(oxr *resource.Composite) (*parameters, error) {
@@ -199,6 +205,13 @@ func (in *input) observedStrings(name resource.Name, path string) []string {
 	}
 	list, _ := fieldpath.Pave(in.observed[name].Resource.Object).GetStringArray(path)
 	return list
+}
+
+// forbids reports whether the management policies of an observed resource leave out
+// this action. Without any the provider may do everything.
+func (in *input) forbids(name resource.Name, action string) bool {
+	policies := in.observedStrings(name, "spec.managementPolicies")
+	return len(policies) > 0 && !slices.Contains(policies, action) && !slices.Contains(policies, "*")
 }
 
 // observedObject is nil when the resource or the field isn't there.

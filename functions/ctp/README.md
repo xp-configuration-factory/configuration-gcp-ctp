@@ -30,8 +30,11 @@ A component depends only on the input, never on another component, so the order 
   that is gone, it takes from its own observed spec. Only the user's switch removes it.
 - An `Object` that patches what a Helm release installed is `patched` (`models.go`): without `Delete` in its policies, or it would
   delete that when it goes.
-- The provider can't change the bucket of a `BucketIAMMember`. When `backup.location` changes, `backup-bucket-role` is left out,
-  so that Crossplane deletes it, and then composed again for the new bucket (`backupaccess.go`).
+- The provider can't change the bucket of a `BucketIAMMember`, nor the one of a `Bucket`. When `backup.location` changes,
+  `backup-bucket-role` and `backup-bucket` are left out, so that Crossplane deletes them, and then composed again for the new
+  bucket (`backupaccess.go`, `backup.go`).
+- A change of `backup.location` never deletes the old bucket, which has backups, also not with `retainOnDelete: "no"`:
+  `backup-bucket` is left out only once it has no `Delete` in its policies. From then on nothing manages the old bucket.
 - A restore overwrites what is in the cluster, so it happens once. The `Object` of the `Restore` may create it, and only observes
   once there was one (`restore.go`).
 - The id of the backup's Google service account (`backupAccountID` in `params.go`) has to stay the same for the same

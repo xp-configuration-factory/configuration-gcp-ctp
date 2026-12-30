@@ -193,6 +193,114 @@ func TestLocationSet(t *testing.T) {
 	}
 }
 
+// The provider can't move a Bucket to another bucket. So the one that is there goes
+// when the location names another, and then there is one for the location. It goes
+// only once its deletion leaves the bucket, and the backups in it.
+func TestBucketFollowsLocation(t *testing.T) {
+	const old, new = "before-backups", "my-ctp-backups"
+	everyPolicy := []any{"*"}
+	noDelete := []any{"Observe", "Create", "Update", "LateInitialize"}
+	retained := everything()
+	thrownAway := with(retained, obj{"backup": with(retained["backup"].(obj), obj{"retainOnDelete": "no"})})
+	moved := "backup-bucket: composed for the bucket my-ctp-backups once the one for before-backups is gone; the bucket before-backups stays, with its backups"
+	for name, tc := range map[string]struct {
+		parameters obj
+		reports    any   // status.atProvider.id, nil without one
+		policies   []any // that the one that is there has, nil without any
+		want       any   // the bucket of the one that is composed, nil without one
+		deletes    bool  // the one that is composed takes its bucket with it
+		message    string
+	}{
+		"Same":                       {retained, new, noDelete, new, false, ""},
+		"SameWithProject":            {retained, "my-project/" + new, noDelete, new, false, ""},
+		"SameNotRetained":            {thrownAway, new, everyPolicy, new, true, ""},
+		"SameRetainedFromNowOn":      {retained, new, everyPolicy, new, false, ""},
+		"NoBucketYet":                {retained, nil, noDelete, new, false, ""},
+		"NoBucketYetNotRetained":     {thrownAway, nil, everyPolicy, new, true, ""},
+		"Other":                      {retained, old, noDelete, nil, false, moved},
+		"OtherWithProject":           {retained, "my-project/" + old, noDelete, nil, false, moved},
+		"OtherNotRetained":           {thrownAway, old, everyPolicy, old, false, moved},
+		"OtherNamedDelete":           {thrownAway, old, append([]any{"Delete"}, noDelete...), old, false, moved},
+		"OtherDefaultPolicies":       {thrownAway, old, nil, old, false, moved},
+		"OtherNoLongerDeletes":       {thrownAway, old, noDelete, nil, false, moved},
+		"OtherRetainedFromNowOn":     {retained, old, everyPolicy, old, false, moved},
+		"OtherNoLocation":            {withoutLocation(retained), old, noDelete, old, false, ""},
+		"OtherNoLocationNotRetained": {withoutLocation(thrownAway), old, everyPolicy, old, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status := obj{}
+			if tc.reports != nil {
+				status = obj{"atProvider": obj{"id": tc.reports}}
+			}
+			there := settled().but(keyBackupBucket, status)
+			// It can be the new one before the provider has looked at it.
+			there[keyBackupBucket]["metadata"].(obj)["annotations"] = obj{externalNameAnnotation: new}
+			there[keyBackupBucket]["spec"] = obj{}
+			if tc.policies != nil {
+				there[keyBackupBucket]["spec"] = obj{"managementPolicies": tc.policies}
+			}
+			rsp := run(t, tc.parameters, options{observed: there})
+			if got := annotation(rsp, keyBackupBucket, externalNameAnnotation); got != tc.want {
+				t.Errorf("bucket of backup-bucket: want %v, got %v", tc.want, got)
+			}
+			if tc.want == nil {
+				if isComposed(rsp, keyBackupBucket) {
+					t.Error("backup-bucket is composed")
+				}
+			} else {
+				want := obj{"managementPolicies": noDelete, "forceDestroy": false}
+				if tc.deletes {
+					want = obj{"managementPolicies": everyPolicy, "forceDestroy": true}
+				}
+				if diff := cmp.Diff(want, obj{
+					"managementPolicies": at(rsp, keyBackupBucket, "spec", "managementPolicies"),
+					"forceDestroy":       at(rsp, keyBackupBucket, "spec", "forProvider", "forceDestroy"),
+				}); diff != "" {
+					t.Errorf("backup-bucket (-want +got):\n%s", diff)
+				}
+			}
+			var want []string
+			if tc.message != "" {
+				want = []string{tc.message}
+			}
+			if diff := cmp.Diff(want, messages(rsp, fnv1.Severity_SEVERITY_NORMAL)); diff != "" {
+				t.Errorf("messages (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A Bucket that is being deleted without its bucket doesn't get Delete back when the
+// location is changed back meanwhile. One that is deleted otherwise is composed as
+// ever.
+func TestDeletedBucketKeepsBackups(t *testing.T) {
+	noDelete := []any{"Observe", "Create", "Update", "LateInitialize"}
+	parameters := with(everything(), obj{"backup": with(everything()["backup"].(obj), obj{"retainOnDelete": "no"})})
+	for name, tc := range map[string]struct {
+		parameters obj
+		deleted    any
+		policies   []any
+		want       []any
+	}{
+		"ChangedBack":     {parameters, "2026-01-01T00:00:00Z", noDelete, noDelete},
+		"LocationGone":    {withoutLocation(parameters), "2026-01-01T00:00:00Z", noDelete, noDelete},
+		"WithItsBucket":   {parameters, "2026-01-01T00:00:00Z", []any{"*"}, []any{"*"}},
+		"NotBeingDeleted": {parameters, nil, noDelete, []any{"*"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			there := settled().but(keyBackupBucket, obj{"atProvider": obj{"id": "my-ctp-backups"}})
+			if tc.deleted != nil {
+				there[keyBackupBucket]["metadata"].(obj)["deletionTimestamp"] = tc.deleted
+			}
+			there[keyBackupBucket]["spec"] = obj{"managementPolicies": tc.policies}
+			rsp := run(t, tc.parameters, options{observed: there})
+			if diff := cmp.Diff(any(tc.want), at(rsp, keyBackupBucket, "spec", "managementPolicies")); diff != "" {
+				t.Errorf("managementPolicies (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // The role is for the bucket of the location, whatever the Bucket is called. The
 // provider can't move one that is there, so that goes before there is another. A
 // role for the right bucket stays, and so does one that couldn't be composed again

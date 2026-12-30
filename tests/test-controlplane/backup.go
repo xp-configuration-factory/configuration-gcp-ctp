@@ -102,7 +102,8 @@ func backupCases() []testCase {
 			expected: list{composesBackup()},
 		},
 
-		// After a change of the location the Bucket keeps its metadata.name, so that isn't the name of the bucket.
+		// A Bucket for which the provider hasn't found or created a bucket yet gets the new location in place. It keeps its
+		// metadata.name, so that isn't the name of the bucket.
 		{
 			name:     "backup-location-changed",
 			xr:       xr(obj{"backup": backupOn}),
@@ -125,6 +126,56 @@ func backupCases() []testCase {
 				})}),
 			},
 			expected: list{composesBackupIn("before001")},
+		},
+
+		// The Bucket is for the old location's bucket. The provider can't move it to another, whatever its external name says. So
+		// it goes, and the bucket stays with its backups, because the Bucket has no Delete in its policies. Once it is gone,
+		// one is composed for the new location, as in backup-own-bucket-only.
+		{
+			name:     "backup-location-changed-bucket-there",
+			xr:       xr(obj{"backup": backupOn}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release"), bucketOf("before001", "Observe", "Create", "Update", "LateInitialize")},
+			expected: list{
+				ownBucketRole,
+				expect(objectType, "test-cp-backup-config", manifest(obj{"spec": obj{"objectStorage": obj{"bucket": "mybackup001"}}})),
+				composesWithoutBucket(ownBucketRoleRef),
+			},
+		},
+
+		// This one would delete the bucket with all its backups, so it doesn't go before it has lost Delete.
+		{
+			name:     "backup-location-changed-bucket-not-retained",
+			xr:       xr(obj{"backup": merge(backupOn, obj{"retainOnDelete": "no"})}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release"), bucketOf("before001", "*")},
+			expected: list{
+				expectAs(bucketType, "before001", "before001", merge(
+					obj{"managementPolicies": list{"Observe", "Create", "Update", "LateInitialize"}},
+					forProvider(obj{"location": "us-central1", "forceDestroy": false}),
+				)),
+				ownBucketRole,
+				composesBackupIn("before001", ownBucketRoleRef),
+			},
+		},
+
+		// It has lost it, and goes.
+		{
+			name:     "backup-location-changed-bucket-now-retained",
+			xr:       xr(obj{"backup": merge(backupOn, obj{"retainOnDelete": "no"})}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release"), bucketOf("before001", "Observe", "Create", "Update", "LateInitialize")},
+			expected: list{composesWithoutBucket(ownBucketRoleRef)},
+		},
+
+		// The Bucket of a location that didn't change stays as it is.
+		{
+			name:     "backup-location-unchanged-not-retained",
+			xr:       xr(obj{"backup": merge(backupOn, obj{"retainOnDelete": "no"})}),
+			observed: list{deployedRelease("test-cp-uxp", "uxp-release"), bucketOf("mybackup001", "*")},
+			expected: list{
+				expectAs(bucketType, "mybackup001", "mybackup001", merge(
+					obj{"managementPolicies": list{"*"}}, forProvider(obj{"forceDestroy": true}),
+				)),
+				composesBackup(),
+			},
 		},
 
 		// A role that an earlier version gave a reference, on a control plane whose location never changed. It stays.
@@ -275,8 +326,23 @@ func withBackupAccess(unready ...string) list {
 	return out
 }
 
-// renamedBucket is a Bucket that was composed for another location.
+// renamedBucket is a Bucket that was composed for another location, before there is a bucket.
 var renamedBucket = observed(bucketType, "before001", "backup-bucket", obj{})
+
+// bucketOf is a Bucket for which the provider reports this bucket, while its external name is that of the new location
+// already.
+func bucketOf(bucket string, policies ...any) obj {
+	return obj{
+		"apiVersion": bucketType.apiVersion,
+		"kind":       bucketType.kind,
+		"metadata": obj{
+			"name": bucket, "namespace": "default",
+			"annotations": obj{resourceName: "backup-bucket", externalName: "mybackup001"},
+		},
+		"spec":   obj{"managementPolicies": list(policies)},
+		"status": obj{"atProvider": obj{"id": bucket}},
+	}
+}
 
 var ownBucketRoleRef = ref{bucketMemberType, "test-cp-backup-bucket-role"}
 
@@ -294,8 +360,12 @@ func composesBackup(more ...ref) obj {
 
 // composesBackupIn is composesBackup with this metadata.name of the Bucket, and without the access to it.
 func composesBackupIn(bucket string, more ...ref) obj {
+	return composesWithoutBucket(append([]ref{{bucketType, bucket}}, more...)...)
+}
+
+// composesWithoutBucket is composesBackup without the Bucket and the access to it.
+func composesWithoutBucket(more ...ref) obj {
 	return expectXR(composes(smallestAnd(append([]ref{
-		{bucketType, bucket},
 		{objectType, "test-cp-backup-config"},
 		{objectType, "test-cp-backup-rbac"},
 		{objectType, "test-cp-backup-rbac-binding"},

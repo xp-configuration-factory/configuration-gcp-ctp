@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"k8s.io/utils/ptr"
 
 	"github.com/crossplane/function-sdk-go/resource"
@@ -21,7 +23,7 @@ func (backup) Build(in *input) (built, error) {
 		return built{}, nil
 	}
 	models := map[resource.Name]any{
-		keyBackupBucket:      backupBucket(in),
+		keyBackupBucket:      backupBucket(in, in.backup.bucket, in.backup.retain || in.bucketGoesAlone()),
 		keyBackupConfig:      backupConfig(in, backupConfigName(in), in.backup.bucket),
 		keyBackupRBAC:        object(in, storeConfigsRole()),
 		keyBackupRBACBinding: object(in, storeConfigsRoleBinding()),
@@ -46,6 +48,17 @@ func (backup) Build(in *input) (built, error) {
 		})
 	}
 	messages := gate(in, models, in.backup.located(), locationSet, keyBackupBucket, keyBackupConfig, keyBackupSchedule)
+	if in.movesBucket() {
+		// Crossplane deletes what isn't composed. The old bucket has backups, so its
+		// Bucket goes only once that leaves the bucket where it is.
+		if in.forbids(keyBackupBucket, "Delete") {
+			delete(models, keyBackupBucket)
+		} else {
+			models[keyBackupBucket] = backupBucket(in, in.reportedBucket, true)
+		}
+		messages = append(messages, fmt.Sprintf("%s: composed for the bucket %s once the one for %s is gone; the bucket %s stays, with its backups",
+			keyBackupBucket, in.backup.bucket, in.reportedBucket, in.reportedBucket))
+	}
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
 }
@@ -55,15 +68,30 @@ const locationSet = "backup.location names a GCS bucket"
 
 func backupConfigName(in *input) string { return in.id + "-backup" }
 
-// backupBucket is created when it is missing. Without Delete in its policies the
-// backups survive their control plane, unless the XR says that they go with it.
-func backupBucket(in *input) *storagev1beta1.Bucket {
+// movesBucket reports whether the Bucket that is there is for another bucket than
+// the location. The provider refuses to change the name of a bucket, and as long as
+// it runs it goes on with the old one, whatever the external name says. So this
+// Bucket has to go before there can be one for the location.
+func (in *input) movesBucket() bool {
+	return in.reportedBucket != "" && in.reportedBucket != in.backup.bucket && in.backup.located()
+}
+
+// bucketGoesAlone reports whether the Bucket is being deleted without its bucket. It
+// must not get Delete back then, also not when the location is the old one again:
+// the provider would delete the bucket with all backups.
+func (in *input) bucketGoesAlone() bool {
+	return in.observedString(keyBackupBucket, "metadata.deletionTimestamp") != "" && in.forbids(keyBackupBucket, "Delete")
+}
+
+// backupBucket is created when it is missing. Without Delete in its policies, which
+// is what retain is for, the backups survive their Bucket.
+func backupBucket(in *input, name string, retain bool) *storagev1beta1.Bucket {
 	policies := allButDelete
-	if !in.backup.retain {
+	if !retain {
 		policies = []string{"*"}
 	}
 	return &storagev1beta1.Bucket{
-		Metadata: annotated(map[string]string{externalNameAnnotation: in.backup.bucket}),
+		Metadata: annotated(map[string]string{externalNameAnnotation: name}),
 		Spec: &storagev1beta1.BucketSpec{
 			ManagementPolicies: policyItems[storagev1beta1.BucketSpecManagementPoliciesItem](policies),
 			ProviderConfigRef:  gcpProviderConfig[storagev1beta1.BucketSpecProviderConfigRef](in),
@@ -72,7 +100,7 @@ func backupBucket(in *input) *storagev1beta1.Bucket {
 				Location:                 ptr.To(in.location),
 				UniformBucketLevelAccess: ptr.To(true),
 				// A bucket that has objects can't be deleted without it.
-				ForceDestroy: ptr.To(!in.backup.retain),
+				ForceDestroy: ptr.To(!retain),
 			},
 		},
 	}

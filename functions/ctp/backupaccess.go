@@ -49,8 +49,8 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		},
 		keyBackupBucketRole: bucketRole(in, "roles/storage.objectAdmin", &storagev1beta1.BucketIAMMemberSpecForProvider{
-			// By name: after a change of the location the Bucket keeps its
-			// metadata.name, so a reference by the location would find nothing.
+			// By name: the metadata.name of the Bucket can be another one than the
+			// location, so a reference by the location could find nothing.
 			Bucket: ptr.To(cmp.Or(in.roleBucket, in.backup.bucket)),
 		}),
 		// These two patch what the chart of UXP installed. Neither is needed any
