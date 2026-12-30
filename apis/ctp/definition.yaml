@@ -251,7 +251,7 @@ spec:
                       Enable k8gb (Kubernetes Global Balancer) for health-aware, DNS-based global
                       failover. Installs the k8gb operator and CoreDNS exposed via two native GCP
                       external LBs (UDP and TCP 53) on one reserved IP, and provisions an Envoy
-                      Gateway data plane. See docs/ctp-addons-implementation-plan.md.
+                      Gateway data plane.
                     properties:
                       enabled:
                         type: string
@@ -374,11 +374,14 @@ spec:
                         description: Timestamp of the most recent scheduled backup run, sourced from BackupSchedule status.
                         type: string
                   resources:
-                    description: Managed resource health summary across all composed resources.
+                    description: >-
+                      Health summary of the resources this ControlPlane has composed so far. All of
+                      them count, not only managed resources: the Usages and the composed Network and
+                      GKE too. What the Network and the GKE compose themselves is not counted.
                     type: object
                     properties:
                       total:
-                        description: Total number of composed managed resources.
+                        description: Number of composed resources of any kind that exist so far.
                         type: integer
                       synced:
                         description: Number of composed resources with Synced=True.
