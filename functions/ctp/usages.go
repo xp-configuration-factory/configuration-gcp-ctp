@@ -12,7 +12,9 @@ import (
 //
 // What runs in the cluster has to go before the cluster does, or it is left
 // behind with its finalizers. The cluster has to go before the network, and the
-// load balancers of k8gb's CoreDNS before their reserved address.
+// load balancers of k8gb's CoreDNS before their reserved address. Envoy Gateway
+// stays until its controller has cleaned up after the GatewayClass and the
+// Gateway.
 type usageEdge struct {
 	Key    resource.Name
 	Of, By resource.Name

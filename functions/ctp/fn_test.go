@@ -262,8 +262,8 @@ func TestIdentity(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("not composed: %v", slices.Sorted(maps.Keys(want)))
 	}
-	if total := len(rsp.GetDesired().GetResources()); total != 53 || usages != 16 {
-		t.Errorf("want 53 resources with 16 Usages, got %d with %d", total, usages)
+	if total := len(rsp.GetDesired().GetResources()); total != 55 || usages != 18 {
+		t.Errorf("want 55 resources with 18 Usages, got %d with %d", total, usages)
 	}
 	if got := messages(rsp, fnv1.Severity_SEVERITY_NORMAL); len(got) != 0 {
 		t.Errorf("nothing waits, but there are messages: %q", got)

@@ -268,7 +268,7 @@ var (
 			"serviceAccountEmail": fullObservedEmail,
 			"lastBackupTime":      "2026-05-04T04:00:00Z",
 		},
-		"resources": obj{"total": 53, "synced": 53, "ready": 53, "syncedAndReady": 53},
+		"resources": obj{"total": 55, "synced": 55, "ready": 55, "syncedAndReady": 55},
 		"nodes":     obj{"machineType": "n2-standard-8", "currentMachineType": "n2-standard-8"},
 		"k8gb":      merge(delegation, coreDNSEndpoint),
 		"conditions": list{obj{
@@ -280,8 +280,8 @@ var (
 	})
 	// Settled, but for one resource.
 	oneNotReady = merge(settledStatus, obj{
-		"resources":  obj{"total": 53, "synced": 53, "ready": 52, "syncedAndReady": 52},
-		"conditions": waiting(52, 53),
+		"resources":  obj{"total": 55, "synced": 55, "ready": 54, "syncedAndReady": 54},
+		"conditions": waiting(54, 55),
 	})
 )
 

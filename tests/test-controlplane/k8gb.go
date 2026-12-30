@@ -94,6 +94,7 @@ func k8gbCases() []testCase {
 				)),
 				expect(releaseType, "test-cp-envoy-gateway", envoyGatewayChart),
 				expect(usageType, "test-cp-usage-envoy-gateway-gke", between(obj{"kind": "GKE"}, obj{"kind": "Release"})),
+				expect(usageType, "test-cp-usage-envoy-gateway-gateway-class", envoyGatewayOutlives("test-cp-gateway-class")),
 				expect(usageType, "test-cp-usage-k8gb-gke", between(obj{"kind": "GKE"}, obj{"kind": "Release"})),
 				expect(usageType, "test-cp-usage-k8gb-coredns-gke", between(obj{"kind": "GKE"}, obj{"kind": "Object"})),
 				merge(
@@ -156,7 +157,8 @@ func k8gbCases() []testCase {
 			xr:   xr(obj{"k8gb": k8gbOn}),
 			expected: list{
 				expectAddress,
-				// The exact list proves neither the k8gb Release nor the TCP Service Object is composed yet.
+				// The exact list proves neither the k8gb Release nor the TCP Service Object is composed yet, and that
+				// there is no Usage for the Gateway of Argo CD.
 				expectXR(composesKinds(smallestAnd(
 					ref{addressType, "test-cp-k8gb-address"},
 					ref{releaseType, "test-cp-envoy-gateway"},
@@ -164,6 +166,7 @@ func k8gbCases() []testCase {
 					ref{usageType, "test-cp-usage-envoy-gateway-gke"},
 					ref{usageType, "test-cp-usage-envoy-proxy-config-gke"},
 					ref{usageType, "test-cp-usage-gateway-class-gke"},
+					ref{usageType, "test-cp-usage-envoy-gateway-gateway-class"},
 					ref{usageType, "test-cp-usage-k8gb-address-coredns-tcp"},
 					ref{usageType, "test-cp-usage-k8gb-address-release"},
 					ref{usageType, "test-cp-usage-k8gb-coredns-gke"},

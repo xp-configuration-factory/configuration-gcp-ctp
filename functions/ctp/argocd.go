@@ -55,6 +55,12 @@ func (argoCD) Build(in *input) (built, error) {
 		edges = append(edges, clusterOutlives("usage-"+key+"-gke", key,
 			"ArgoCD "+string(key)+" Object must be removed before the GKE cluster is deleted"))
 	}
+	// When the Gateway goes, Envoy Gateway deletes the proxy that it made for it
+	// and the Service that has the load balancer.
+	edges = append(edges, usageEdge{
+		Key: "usage-envoy-gateway-argocd-gateway", Of: keyEnvoyGatewayRelease, By: keyArgoCDGateway,
+		Reason: "Envoy Gateway must outlive the argocd-gateway Object so it can remove the proxy and the load balancer of the Gateway",
+	})
 	return built{resources: resources, messages: messages, edges: edges}, err
 }
 

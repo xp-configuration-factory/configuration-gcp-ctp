@@ -47,6 +47,11 @@ func (envoyGateway) Build(in *input) (built, error) {
 				"Envoy Gateway envoy-proxy-config Object must be removed before the GKE cluster is deleted"),
 			clusterOutlives("usage-gateway-class-gke", keyGatewayClass,
 				"Envoy Gateway gateway-class Object must be removed before the GKE cluster is deleted"),
+			// Only Envoy Gateway removes the finalizer of its GatewayClass.
+			{
+				Key: "usage-envoy-gateway-gateway-class", Of: keyEnvoyGatewayRelease, By: keyGatewayClass,
+				Reason: "Envoy Gateway must outlive its gateway-class Object so it can finalize it",
+			},
 		},
 	}, err
 }

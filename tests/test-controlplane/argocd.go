@@ -6,6 +6,22 @@ var envoyGatewayChart = forProvider(obj{
 	"namespace": "envoy-gateway-system",
 })
 
+// envoyGatewayOutlives is the spec of a Usage that keeps the release of Envoy Gateway until this Object is gone.
+func envoyGatewayOutlives(object string) obj {
+	return merge(between(
+		obj{
+			"apiVersion":  releaseType.apiVersion,
+			"kind":        releaseType.kind,
+			"resourceRef": obj{"name": "test-cp-envoy-gateway"},
+		},
+		obj{
+			"apiVersion":  objectType.apiVersion,
+			"kind":        objectType.kind,
+			"resourceRef": obj{"name": object},
+		},
+	), obj{"replayDeletion": true})
+}
+
 // Argo CD, and Envoy Gateway in front of it.
 func argoCDCases() []testCase {
 	envoyGatewayDeployed := deployedRelease("test-cp-envoy-gateway", "envoy-gateway-release")
@@ -23,6 +39,10 @@ func argoCDCases() []testCase {
 				exists(usageType, "test-cp-usage-argocd-gke"),
 				exists(usageType, "test-cp-usage-argocd-gateway-gke"),
 				exists(usageType, "test-cp-usage-argocd-httproute-gke"),
+				// Envoy Gateway stays until its controller has removed the finalizer of the GatewayClass and what it
+				// made for the Gateway. Both Usages are there before the two objects are.
+				expect(usageType, "test-cp-usage-envoy-gateway-gateway-class", envoyGatewayOutlives("test-cp-gateway-class")),
+				expect(usageType, "test-cp-usage-envoy-gateway-argocd-gateway", envoyGatewayOutlives("test-cp-argocd-gateway")),
 				// Envoy Gateway comes with Argo CD, nothing of k8gb does.
 				expectXR(composes(smallestAnd(
 					ref{releaseType, "test-cp-argocd"},
@@ -30,6 +50,8 @@ func argoCDCases() []testCase {
 					ref{usageType, "test-cp-usage-envoy-gateway-gke"},
 					ref{usageType, "test-cp-usage-envoy-proxy-config-gke"},
 					ref{usageType, "test-cp-usage-gateway-class-gke"},
+					ref{usageType, "test-cp-usage-envoy-gateway-gateway-class"},
+					ref{usageType, "test-cp-usage-envoy-gateway-argocd-gateway"},
 					ref{usageType, "test-cp-usage-argocd-gke"},
 					ref{usageType, "test-cp-usage-argocd-issuer-gke"},
 					ref{usageType, "test-cp-usage-argocd-cert-gke"},

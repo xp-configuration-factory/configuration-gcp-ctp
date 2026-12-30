@@ -1,6 +1,6 @@
 package main
 
-// Everything that the XR with every add-on on composes: 53 resources, each written out whole with its name, annotations
+// Everything that the XR with every add-on on composes: 55 resources, each written out whole with its name, annotations
 // and spec. The cases that render it are in full.go.
 
 import "fmt"
@@ -158,8 +158,8 @@ func composeFull() *catalog {
 	addK8gb(c)
 	addArgoCD(c)
 	addUsages(c)
-	if len(c.keys) != 53 {
-		panic(fmt.Sprintf("%d resources, not 53", len(c.keys)))
+	if len(c.keys) != 55 {
+		panic(fmt.Sprintf("%d resources, not 55", len(c.keys)))
 	}
 	return c
 }
@@ -536,6 +536,11 @@ func addUsages(c *catalog) {
 		"ArgoCD argocd-httproute Object must be removed before the GKE cluster is deleted")
 	c.usage("usage-argocd-app-gke", fullGKE, objectRef("my-ctp-argocd-app"),
 		"ArgoCD argocd-app Object must be removed before the GKE cluster is deleted")
+	// Envoy Gateway outlives what its controller cleans up.
+	c.usage("usage-envoy-gateway-gateway-class", releaseRef("my-ctp-envoy-gateway"), objectRef("my-ctp-gateway-class"),
+		"Envoy Gateway must outlive its gateway-class Object so it can finalize it")
+	c.usage("usage-envoy-gateway-argocd-gateway", releaseRef("my-ctp-envoy-gateway"), objectRef("my-ctp-argocd-gateway"),
+		"Envoy Gateway must outlive the argocd-gateway Object so it can remove the proxy and the load balancer of the Gateway")
 	// The address outlives the two load balancers that have it.
 	c.usage("usage-k8gb-address-release", fullAddress, k8gb,
 		"CoreDNS reserved Address must be released only after the k8gb Release (and its LB) is gone")
