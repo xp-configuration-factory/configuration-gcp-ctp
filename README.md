@@ -78,8 +78,8 @@ Add it as a dependency of an existing project:
 up dependency add xpkg.upbound.io/upbound/configuration-gcp-ctp
 ```
 
-Or install it directly onto a control plane that runs Crossplane v2, with a
-version from the [releases](https://github.com/upbound/configuration-gcp-ctp/releases):
+Or install it directly onto a control plane that runs Crossplane v2.0.3 or later,
+with a version from the [releases](https://github.com/upbound/configuration-gcp-ctp/releases):
 
 ```yaml
 apiVersion: pkg.crossplane.io/v1
