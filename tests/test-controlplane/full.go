@@ -42,7 +42,7 @@ var fullStatus = map[string]obj{
 		"status": obj{"phase": "Completed"},
 	}}},
 	"backup-schedule": {"atProvider": obj{"manifest": obj{"status": obj{
-		"lastBackupTime": "2026-05-04T04:00:00Z",
+		"lastBackup": "2026-05-04T04:00:00Z",
 	}}}},
 }
 

@@ -66,7 +66,8 @@ func backupStatus(in *input) *gcpv1alpha1.ControlPlaneStatusControlplaneBackup {
 	if in.project != "" {
 		s.ServiceAccountEmail = ptr.To(cmp.Or(in.createdAccountEmail, in.backupAccountEmail()))
 	}
-	if last := in.observedString(keyBackupSchedule, "status.atProvider.manifest.status.lastBackupTime"); last != "" {
+	// UXP's field is lastBackup, without "Time".
+	if last := in.observedString(keyBackupSchedule, "status.atProvider.manifest.status.lastBackup"); last != "" {
 		s.LastBackupTime = ptr.To(last)
 	}
 	return s
