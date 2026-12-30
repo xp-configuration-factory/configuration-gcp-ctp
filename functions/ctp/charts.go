@@ -4,7 +4,7 @@ package main
 // a renovate comment that says where its updates come from.
 const (
 	// renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
-	certManagerVersion = "v1.21.3"
+	certManagerVersion = "v1.22.0"
 
 	// renovate: datasource=docker depName=envoyproxy/gateway-helm
 	envoyGatewayVersion = "v1.8.2"
@@ -16,10 +16,10 @@ const (
 	k8gbVersion = "v0.20.0"
 
 	// renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
-	argoCDVersion = "10.20.12"
+	argoCDVersion = "10.20.14"
 
 	// renovate: datasource=helm depName=vpa registryUrl=https://charts.fairwinds.com/stable
-	vpaVersion = "5.2.2"
+	vpaVersion = "5.2.3"
 
 	// renovate: datasource=helm depName=knative-operator registryUrl=https://knative.github.io/operator
 	knativeOperatorVersion = "v1.24.2"
