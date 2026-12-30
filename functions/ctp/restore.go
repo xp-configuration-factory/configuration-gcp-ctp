@@ -39,17 +39,24 @@ func (restore) Build(in *input) (built, error) {
 		needs = append(needs, string(key))
 	}
 	messages := gate(in, models, in.restorable, "uxp-release is deployed with the backup's service account, "+
-		enumerate(needs)+" are ready, and a requested license is installed", keyBackupRestore)
+		enumerate(needs)+" are ready, the last two for the bucket "+in.backup.restoreBucket+", and a requested license is installed", keyBackupRestore)
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
 }
 
 // restoreNeeds are the resources that let UXP's controller read the backup.
 func restoreNeeds(in *input) []resource.Name {
+	role, config := restoreAccess(in)
+	return []resource.Name{keyBackupIdentity, keyBackupWorkloadIdentity, role, config}
+}
+
+// restoreAccess are the two of them that are for one bucket, the one to restore
+// from: the role on it and its BackupConfig.
+func restoreAccess(in *input) (role, config resource.Name) {
 	if in.backup.foreignSource() != "" {
-		return []resource.Name{keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupSourceRole, keyBackupSourceConfig}
+		return keyBackupSourceRole, keyBackupSourceConfig
 	}
-	return []resource.Name{keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupConfig}
+	return keyBackupBucketRole, keyBackupConfig
 }
 
 // restorePolicies let the Object create the Restore, but never change it or

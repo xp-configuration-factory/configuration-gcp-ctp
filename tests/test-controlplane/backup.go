@@ -226,15 +226,66 @@ func backupCases() []testCase {
 
 		// The backup is in the control plane's own bucket, which it can read already.
 		{
-			name: "install-from-own-bucket",
-			xr: xr(obj{"backup": merge(backupOn, obj{
-				"installFrom": obj{"location": "mybackup001", "name": "lost-cp-backup-007"},
-			})}),
+			name:     "install-from-own-bucket",
+			xr:       xr(obj{"backup": fromOwnBucket}),
 			observed: withBackupAccess(),
 			expected: list{
 				expect(objectType, "test-cp-backup-restore",
 					manifest(exact(restoreOf("test-cp-backup", "lost-cp-backup-007")).(obj))),
 				composesBackup(restoreRef),
+			},
+		},
+
+		// The control plane's own bucket is now the one to restore from. UXP's access is still that to the bucket before, so
+		// there is no Restore yet: it happens only once. A role of an earlier version has a reference besides the bucket.
+		{
+			name: "install-from-own-bucket-role-for-other",
+			xr:   xr(obj{"backup": fromOwnBucket}),
+			observed: withBackupAccessBut("backup-bucket-role", obj{
+				"spec":   forProvider(obj{"bucket": "before001", "bucketRef": obj{"name": "mybackup001"}}),
+				"status": readyFor(roleFor("before001")),
+			}),
+			expected: list{composesBackupIn("mybackup001")},
+		},
+
+		// The BackupConfig in the cluster still names the bucket before.
+		{
+			name:     "install-from-own-bucket-config-for-other",
+			xr:       xr(obj{"backup": fromOwnBucket}),
+			observed: withBackupAccessBut("backup-config", obj{"status": readyFor(configFor("before001"))}),
+			expected: list{
+				expect(objectType, "test-cp-backup-config", manifest(obj{"spec": obj{"objectStorage": obj{"bucket": "mybackup001"}}})),
+				composesBackup(),
+			},
+		},
+
+		// The same for another source. Its role can't move to another bucket, whatever its spec says, so it goes, and once it is
+		// gone one for the new bucket is composed, as in install-from-role-gone. Then the Restore follows.
+		{
+			name: "install-from-changed",
+			xr:   xr(obj{"backup": installFrom}),
+			observed: withBackupAccessBut("backup-source-role", obj{
+				"spec":   forProvider(obj{"bucket": "oldbackup001"}),
+				"status": readyFor(roleFor("before001")),
+			}),
+			expected: list{composesBackup(sourceConfigRef)},
+		},
+		{
+			name:     "install-from-role-gone",
+			xr:       xr(obj{"backup": installFrom}),
+			observed: withBackupAccessBut("backup-source-role", nil),
+			expected: list{
+				expect(bucketMemberType, "test-cp-backup-source-role", forProvider(obj{"bucket": "oldbackup001"})),
+				composesBackup(sourceConfigRef, sourceRoleRef),
+			},
+		},
+		{
+			name:     "install-from-config-for-other",
+			xr:       xr(obj{"backup": installFrom}),
+			observed: withBackupAccessBut("backup-source-config", obj{"status": readyFor(configFor("before001"))}),
+			expected: list{
+				expect(objectType, "test-cp-backup-source-config", manifest(exact(sourceConfig).(obj))),
+				composesBackup(sourceConfigRef, sourceRoleRef),
 			},
 		},
 
@@ -273,6 +324,11 @@ var installFrom = merge(backupOn, obj{
 	"installFrom": obj{"location": "oldbackup001", "name": "old-cp-backup-002"},
 })
 
+// fromOwnBucket restores from the control plane's own.
+var fromOwnBucket = merge(backupOn, obj{
+	"installFrom": obj{"location": "mybackup001", "name": "lost-cp-backup-007"},
+})
+
 var sourceConfig = obj{
 	"apiVersion": "admin.uxp.upbound.io/v1beta1",
 	"kind":       "BackupConfig",
@@ -306,25 +362,54 @@ func withBackupAccess(unready ...string) list {
 		"spec":   forProvider(uxpManagerValues(obj{"customAnnotations": actsAs("test-cp-backup@my-project.iam.gserviceaccount.com")})),
 		"status": deployed,
 	})}
-	for _, r := range []struct {
-		key string
-		ref ref
-	}{
-		{"backup-config", ref{objectType, "test-cp-backup-config"}},
-		{"backup-identity", ref{serviceAccountType, "test-cp-backup-identity"}},
-		{"backup-wi-binding", ref{serviceAccountMemberType, "test-cp-backup-wi-binding"}},
-		{"backup-bucket-role", ref{bucketMemberType, "test-cp-backup-bucket-role"}},
-		{"backup-source-config", sourceConfigRef},
-		{"backup-source-role", sourceRoleRef},
-	} {
+	for _, r := range backupAccess {
 		condition := isReady()
 		if slices.Contains(unready, r.key) {
 			condition = notReady()
 		}
-		out = append(out, observed(r.ref.resourceType, r.ref.name, r.key, obj{"status": obj{"conditions": list{condition}}}))
+		out = append(out, observed(r.ref.resourceType, r.ref.name, r.key,
+			obj{"status": merge(r.reported, obj{"conditions": list{condition}})}))
 	}
 	return out
 }
+
+// withBackupAccessBut is withBackupAccess with these fields of the resource key; nil removes it.
+func withBackupAccessBut(key string, fields obj) list {
+	out := withBackupAccess()
+	i := slices.IndexFunc(out, func(r any) bool {
+		return r.(obj)["metadata"].(obj)["annotations"].(obj)[resourceName] == key
+	})
+	if fields == nil {
+		return slices.Delete(out, i, i+1)
+	}
+	out[i] = merge(out[i].(obj), fields)
+	return out
+}
+
+// backupAccess is what gives UXP access to the backups, with what the providers report for it.
+var backupAccess = []struct {
+	key      string
+	ref      ref
+	reported obj
+}{
+	{"backup-config", ref{objectType, "test-cp-backup-config"}, configFor("mybackup001")},
+	{"backup-identity", ref{serviceAccountType, "test-cp-backup-identity"}, nil},
+	{"backup-wi-binding", ref{serviceAccountMemberType, "test-cp-backup-wi-binding"}, nil},
+	{"backup-bucket-role", ownBucketRoleRef, roleFor("mybackup001")},
+	{"backup-source-config", sourceConfigRef, configFor("oldbackup001")},
+	{"backup-source-role", sourceRoleRef, roleFor("oldbackup001")},
+}
+
+// roleFor is what the provider reports for a role on this bucket.
+func roleFor(bucket string) obj { return obj{"atProvider": obj{"bucket": "b/" + bucket}} }
+
+// configFor is what the provider reports for a BackupConfig of this bucket.
+func configFor(bucket string) obj {
+	return obj{"atProvider": obj{"manifest": obj{"spec": obj{"objectStorage": obj{"bucket": bucket}}}}}
+}
+
+// readyFor is the status of a resource that is ready, with what its provider reports.
+func readyFor(reported obj) obj { return merge(reported, obj{"conditions": list{isReady()}}) }
 
 // renamedBucket is a Bucket that was composed for another location, before there is a bucket.
 var renamedBucket = observed(bucketType, "before001", "backup-bucket", obj{})

@@ -46,6 +46,9 @@ type input struct {
 	// roleBucket is the bucket that backup-bucket-role is for, empty until that is
 	// there.
 	roleBucket string
+	// sourceRoleBucket is the bucket that the provider reports for backup-source-role,
+	// empty until it has created that. The spec can name another already.
+	sourceRoleBucket string
 
 	// restorable is true once UXP's controller can read the backup to restore.
 	restorable bool
@@ -141,6 +144,7 @@ func (in *input) readBucket() {
 	id := in.observedString(keyBackupBucket, "status.atProvider.id")
 	in.reportedBucket = id[strings.LastIndex(id, "/")+1:]
 	in.roleBucket = in.observedString(keyBackupBucketRole, "spec.forProvider.bucket")
+	in.sourceRoleBucket = in.reportedRoleBucket(keyBackupSourceRole)
 	if in.backup.located() {
 		return
 	}
@@ -155,6 +159,12 @@ func (in *input) readBucket() {
 	)
 }
 
+// reportedRoleBucket is the bucket that the provider reports for a role, as
+// b/<name>. It is empty while there is no such role.
+func (in *input) reportedRoleBucket(role resource.Name) string {
+	return strings.TrimPrefix(in.observedString(role, "status.atProvider.bucket"), "b/")
+}
+
 // readRestore reads how far the restore of backup.installFrom is. It comes after
 // readLicense, as UXP restores only with a license, and after readBucket, as the
 // backup can be in the control plane's own bucket.
@@ -165,8 +175,13 @@ func (in *input) readRestore() {
 	in.restorable = in.deployed[keyUXPRelease] && in.licensed &&
 		in.observedString(keyUXPRelease, uxpAccountPath) == in.backupAccountEmail()
 	for _, key := range restoreNeeds(in) {
-		in.restorable = in.restorable && in.ready[key]
+		in.restorable = in.restorable && in.ready[key] && in.observedString(key, "metadata.deletionTimestamp") == ""
 	}
+	// Either can be ready for the bucket of an earlier location. What the providers
+	// report tells, not the spec, which is ahead of them after a change.
+	role, config := restoreAccess(in)
+	in.restorable = in.restorable && in.reportedRoleBucket(role) == in.backup.restoreBucket &&
+		in.observedString(config, "status.atProvider.manifest.spec.objectStorage.bucket") == in.backup.restoreBucket
 
 	// The Object loses the manifest when the Restore is deleted in the cluster. Then
 	// its policies tell: they have no Create once there was one.

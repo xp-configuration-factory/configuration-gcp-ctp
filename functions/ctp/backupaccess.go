@@ -78,32 +78,38 @@ func (backupAccess) Build(in *input) (built, error) {
 			},
 		}),
 	}
-	if source := in.backup.foreignSource(); source != "" {
+	source := in.backup.foreignSource()
+	if source != "" {
 		// The bucket is no resource of this control plane. UXP lists and
 		// gets objects for a restore, and has no business writing there.
 		models[keyBackupSourceRole] = bucketRole(in, "roles/storage.objectViewer", &storagev1beta1.BucketIAMMemberSpecForProvider{
-			Bucket: ptr.To(source),
+			Bucket: ptr.To(cmp.Or(in.sourceRoleBucket, source)),
 		})
 	}
 	messages := gate(in, models, in.backup.located(), locationSet, keyBackupBucketRole)
 	messages = append(messages, gate(in, models, in.deployed[keyUXPRelease], deployment(keyUXPRelease),
 		keyBackupIdentity, keyBackupWorkloadIdentity, keyBackupBucketRole, keyBackupSourceRole, keyBackupServiceAccount,
 		keyControllerRestart)...)
-	if in.movesBucketRole() {
-		delete(models, keyBackupBucketRole)
-		messages = append(messages, fmt.Sprintf("%s: composed for the bucket %s once the one for %s is deleted",
-			keyBackupBucketRole, in.backup.bucket, in.roleBucket))
+	if in.backup.located() {
+		messages = append(messages, moveRole(in, models, keyBackupBucketRole, in.roleBucket, in.backup.bucket)...)
+	}
+	if source != "" {
+		messages = append(messages, moveRole(in, models, keyBackupSourceRole, in.sourceRoleBucket, source)...)
 	}
 	resources, err := toComposedResources(in, models)
 	return built{resources: resources, messages: messages}, err
 }
 
-// movesBucketRole reports whether the role that is there is for another bucket
-// than the location. The provider refuses to change the bucket of a
-// BucketIAMMember, so this one has to go before there can be one for the
-// location. It stays while a gate would hold back the new one.
-func (in *input) movesBucketRole() bool {
-	return in.roleBucket != "" && in.roleBucket != in.backup.bucket && in.backup.located() && in.deployed[keyUXPRelease]
+// moveRole takes a role that is there for another bucket than it should be out of
+// models, and returns a message that says so. The provider refuses to change the
+// bucket of a BucketIAMMember, so this one has to go before there can be one for
+// the right bucket. It stays while a gate would hold back the new one.
+func moveRole(in *input, models map[resource.Name]any, role resource.Name, from, to string) []string {
+	if from == "" || from == to || !in.deployed[keyUXPRelease] {
+		return nil
+	}
+	delete(models, role)
+	return []string{fmt.Sprintf("%s: composed for the bucket %s once the one for %s is deleted", role, to, from)}
 }
 
 // bucketRole gives the service account of UXP's controller this role on the

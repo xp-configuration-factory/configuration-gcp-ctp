@@ -17,8 +17,22 @@ func beforeRestore(t *testing.T) observations {
 	return installed(t).but(keyBackupRestore, nil)
 }
 
-// notReady is there, but not yet usable.
-var notReady = obj{"conditions": []any{condition("Ready", "False")}}
+// unready has this resource as it was, but not yet usable.
+func (o observations) unready(key resource.Name) observations {
+	return o.but(key, with(o[key]["status"].(obj), obj{"conditions": []any{condition("Ready", "False")}}))
+}
+
+// readyFor has this resource ready, with what the provider reports for it.
+func (o observations) readyFor(key resource.Name, reported obj) observations {
+	return o.but(key, with(reported, obj{"conditions": []any{condition("Ready", "True")}}))
+}
+
+// deleting has this resource as it was, but on its way out.
+func (o observations) deleting(key resource.Name) observations {
+	out := o.but(key, o[key]["status"].(obj))
+	out[key]["metadata"] = with(o[key]["metadata"].(obj), obj{"deletionTimestamp": "2026-01-01T00:00:00Z"})
+	return out
+}
 
 func fromOwnBucket() obj {
 	return with(everything(), obj{"backup": obj{
@@ -50,14 +64,25 @@ func TestRestoreGate(t *testing.T) {
 		"UXPWithAccount":       {everything(), uxpWith("my-ctp-backup@my-project.iam.gserviceaccount.com"), true},
 		"UXPWithoutAccount":    {everything(), uxpWith(nil), false},
 		"UXPWithOtherAccount":  {everything(), uxpWith("other@my-project.iam.gserviceaccount.com"), false},
-		"IdentityNotReady":     {everything(), before.but(keyBackupIdentity, notReady), false},
-		"BindingNotReady":      {everything(), before.but(keyBackupWorkloadIdentity, notReady), false},
-		"SourceRoleNotReady":   {everything(), before.but(keyBackupSourceRole, notReady), false},
-		"SourceConfigNotReady": {everything(), before.but(keyBackupSourceConfig, notReady), false},
+		"IdentityNotReady":     {everything(), before.unready(keyBackupIdentity), false},
+		"BindingNotReady":      {everything(), before.unready(keyBackupWorkloadIdentity), false},
+		"SourceRoleNotReady":   {everything(), before.unready(keyBackupSourceRole), false},
+		"SourceConfigNotReady": {everything(), before.unready(keyBackupSourceConfig), false},
 		"SourceNotThere":       {everything(), noSource, false},
-		"OwnRoleNotReady":      {fromOwnBucket(), noSource.but(keyBackupBucketRole, notReady), false},
-		"OwnConfigNotReady":    {fromOwnBucket(), noSource.but(keyBackupConfig, notReady), false},
-		"LicenseNotReady":      {everything(), before.but(keyLicense, notReady), false},
+		"OwnRoleNotReady":      {fromOwnBucket(), noSource.unready(keyBackupBucketRole), false},
+		"OwnConfigNotReady":    {fromOwnBucket(), noSource.unready(keyBackupConfig), false},
+		"LicenseNotReady":      {everything(), before.unready(keyLicense), false},
+
+		// Ready, but UXP can't read the bucket of the backup with it.
+		"OwnRoleForOther":         {fromOwnBucket(), noSource.readyFor(keyBackupBucketRole, roleFor("before-backups")), false},
+		"OwnRoleForUnknown":       {fromOwnBucket(), noSource.readyFor(keyBackupBucketRole, obj{}), false},
+		"OwnRoleGoes":             {fromOwnBucket(), noSource.deleting(keyBackupBucketRole), false},
+		"OwnConfigForOther":       {fromOwnBucket(), noSource.readyFor(keyBackupConfig, configFor("before-backups")), false},
+		"OwnConfigForUnknown":     {fromOwnBucket(), noSource.readyFor(keyBackupConfig, obj{}), false},
+		"SourceRoleForOther":      {everything(), before.readyFor(keyBackupSourceRole, roleFor("before-backups")), false},
+		"SourceRoleGoes":          {everything(), before.deleting(keyBackupSourceRole), false},
+		"SourceConfigForOther":    {everything(), before.readyFor(keyBackupSourceConfig, configFor("before-backups")), false},
+		"OwnForOtherButNotNeeded": {everything(), before.readyFor(keyBackupBucketRole, roleFor("before-backups")), true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -107,6 +132,27 @@ func TestRestoreHappensOnce(t *testing.T) {
 			rsp := run(t, everything(), options{observed: tc.observed})
 			if diff := cmp.Diff(tc.want, at(rsp, keyBackupRestore, "spec", "managementPolicies")); diff != "" {
 				t.Errorf("management policies of the Restore (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Once there is a Restore, a role or a BackupConfig for another bucket changes
+// nothing about it.
+func TestRestoreStays(t *testing.T) {
+	there := installed(t)
+	want := at(run(t, everything(), options{observed: there}), keyBackupRestore, "spec")
+	if want == nil {
+		t.Fatal("no Restore is composed")
+	}
+	for name, observed := range map[string]observations{
+		"RoleForOther":   there.readyFor(keyBackupSourceRole, roleFor("before-backups")),
+		"ConfigForOther": there.readyFor(keyBackupSourceConfig, configFor("before-backups")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rsp := run(t, everything(), options{observed: observed})
+			if diff := cmp.Diff(want, at(rsp, keyBackupRestore, "spec")); diff != "" {
+				t.Errorf("the Restore (-before +now):\n%s", diff)
 			}
 		})
 	}

@@ -362,3 +362,44 @@ func TestRoleFollowsBucket(t *testing.T) {
 		})
 	}
 }
+
+// The role on the bucket to restore from can't move to another either. The function
+// used to change its bucket in place, which the provider refuses, so only what that
+// reports says which bucket the role is for.
+func TestSourceRoleFollowsBucket(t *testing.T) {
+	uxpFailed := settled().but(keyUXPRelease, obj{"atProvider": obj{"state": "failed"}})
+	moved := "backup-source-role: composed for the bucket old-backups once the one for before-backups is deleted"
+	for name, tc := range map[string]struct {
+		observed observations
+		reports  obj // the status of the role that is there, nil without one
+		want     any // the bucket of the one that is composed, nil without one
+		message  string
+	}{
+		"NoRole":         {settled(), nil, "old-backups", ""},
+		"SameBucket":     {settled(), roleFor("old-backups"), "old-backups", ""},
+		"NotCreatedYet":  {settled(), obj{}, "old-backups", ""},
+		"OtherBucket":    {settled(), roleFor("before-backups"), nil, moved},
+		"OtherUXPFailed": {uxpFailed, roleFor("before-backups"), "before-backups", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			there := tc.observed.but(keyBackupSourceRole, tc.reports)
+			if tc.reports != nil {
+				there[keyBackupSourceRole]["spec"] = obj{"forProvider": obj{"bucket": "old-backups"}}
+			}
+			rsp := run(t, everything(), options{observed: there})
+			if got := at(rsp, keyBackupSourceRole, "spec", "forProvider", "bucket"); got != tc.want {
+				t.Errorf("bucket of backup-source-role: want %v, got %v", tc.want, got)
+			}
+			if tc.want == nil && isComposed(rsp, keyBackupSourceRole) {
+				t.Error("backup-source-role is composed")
+			}
+			var want []string
+			if tc.message != "" {
+				want = []string{tc.message}
+			}
+			if diff := cmp.Diff(want, messages(rsp, fnv1.Severity_SEVERITY_NORMAL)); diff != "" {
+				t.Errorf("messages (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

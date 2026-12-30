@@ -182,7 +182,7 @@ func TestGateHoldsBackWhatIsMissing(t *testing.T) {
 	}{
 		"BackupIdentity": {there.but(keyUXPRelease, failed), keyBackupIdentity, "uxp-release is deployed"},
 		"BackupRestore": {there.but(keyUXPRelease, failed), keyBackupRestore, "uxp-release is deployed with the backup's service account, " +
-			"backup-identity, backup-wi-binding, backup-source-role and backup-source-config are ready, and a requested license is installed"},
+			"backup-identity, backup-wi-binding, backup-source-role and backup-source-config are ready, the last two for the bucket old-backups, and a requested license is installed"},
 		"GatewayClass":      {there.but(keyEnvoyGatewayRelease, failed), keyGatewayClass, "envoy-gateway-release is deployed"},
 		"ArgoCDRoute":       {there.but(keyEnvoyGatewayRelease, failed), keyArgoCDRoute, "envoy-gateway-release is deployed"},
 		"ArgoCDCertificate": {there.but(keyCertManagerRelease, failed), keyArgoCDCertificate, "certmanager-release is deployed"},

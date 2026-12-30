@@ -77,6 +77,14 @@ func reports(key resource.Name) obj {
 		return obj{"gke": obj{"nodePool": obj{"instanceType": "n2-standard-8"}}}
 	case keyBackupRestore:
 		return manifest(obj{"kind": "Restore", "status": obj{"phase": "Completed"}})
+	case keyBackupBucketRole:
+		return roleFor("my-ctp-backups")
+	case keyBackupSourceRole:
+		return roleFor("old-backups")
+	case keyBackupConfig:
+		return configFor("my-ctp-backups")
+	case keyBackupSourceConfig:
+		return configFor("old-backups")
 	case keyKnativeServing:
 		return manifest(obj{"status": obj{"conditions": []any{condition("Ready", "True")}}})
 	case keyK8gbAddress:
@@ -88,6 +96,14 @@ func reports(key resource.Name) obj {
 		return obj{"atProvider": obj{"state": "deployed"}}
 	}
 	return obj{}
+}
+
+// roleFor is what the provider reports for a role on this bucket.
+func roleFor(bucket string) obj { return obj{"atProvider": obj{"bucket": "b/" + bucket}} }
+
+// configFor is what the provider reports for a BackupConfig of this bucket.
+func configFor(bucket string) obj {
+	return obj{"atProvider": obj{"manifest": obj{"spec": obj{"objectStorage": obj{"bucket": bucket}}}}}
 }
 
 type observations map[resource.Name]obj
@@ -301,7 +317,7 @@ func TestGateMessages(t *testing.T) {
 				"argocd-app: composed once argocd-release is deployed",
 				"backup-identity, backup-wi-binding, backup-bucket-role, backup-source-role, backup-sa and controller-restart: composed once uxp-release is deployed",
 				"backup-restore: composed once uxp-release is deployed with the backup's service account, backup-identity, backup-wi-binding, " +
-					"backup-source-role and backup-source-config are ready, and a requested license is installed",
+					"backup-source-role and backup-source-config are ready, the last two for the bucket old-backups, and a requested license is installed",
 				license,
 				"knative-operator-release, knative-serving-ns and knative-serving-cr: composed once uxp-license is ready",
 				"upbound-runtime-config: composed once vpa-release is deployed or knative-serving-cr serves",

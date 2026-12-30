@@ -44,6 +44,10 @@ var fullStatus = map[string]obj{
 	"backup-schedule": {"atProvider": obj{"manifest": obj{"status": obj{
 		"lastBackup": "2026-05-04T04:00:00Z",
 	}}}},
+	"backup-config":        configFor("my-ctp-backups"),
+	"backup-bucket-role":   roleFor("my-ctp-backups"),
+	"backup-source-config": configFor("old-ctp-backups"),
+	"backup-source-role":   roleFor("old-ctp-backups"),
 }
 
 // statusOf is the status of a resource that is there: what the function reads, if it reads anything.
