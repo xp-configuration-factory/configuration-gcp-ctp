@@ -38,7 +38,8 @@ kubectl apply -f gcp-providerconfig-secret.yaml
 
 This creates the Secret `gcp-creds` in `platform`. It has to be in the namespace
 of the `ProviderConfig`, which reads its Secret from there. Don't commit
-`gcp-credentials.yaml`: it holds the key, and git doesn't ignore it.
+`gcp-credentials.yaml`: it holds the key. This repository's `.gitignore` excludes
+it.
 
 ## Upbound federated OIDC setup
 
@@ -53,19 +54,13 @@ One-time GCP-side setup (per Upbound organization):
    Google ServiceAccount.
 
 [Upbound's provider authentication docs][upbound-oidc] show these steps in
-detail. Then edit `gcp-providerconfig-upbound.yaml`: set `spec.projectID`, and
-replace `spec.credentials` with the block below. With the source `Upbound` the
-provider needs `upbound.federation` and doesn't read the
-`impersonateServiceAccount` that the manifest has.
+detail. Then edit `gcp-providerconfig-upbound.yaml`. Set `spec.projectID` and,
+under `spec.credentials.upbound.federation`:
 
-```yaml
-credentials:
-  source: Upbound
-  upbound:
-    federation:
-      providerID: projects/<project-number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
-      serviceAccount: <service-account>@<project-id>.iam.gserviceaccount.com
-```
+- `providerID`: `projects/<project-number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`,
+  with the pool and the OIDC Provider of step 1 and the number, not the ID, of
+  the project they are in.
+- `serviceAccount`: the email of the Google ServiceAccount of step 2.
 
 ```bash
 kubectl apply -f gcp-providerconfig-upbound.yaml

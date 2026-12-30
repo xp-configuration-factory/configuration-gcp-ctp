@@ -1,7 +1,7 @@
 # GCP ProviderConfig using GKE Workload Identity on the upper (management)
 # cluster. Use this when the management cluster itself runs on GKE with
-# Workload Identity enabled and the provider pods' KSA is bound to a Google
-# ServiceAccount.
+# Workload Identity enabled and the Kubernetes ServiceAccounts (KSAs) of the
+# provider pods are bound to a Google ServiceAccount (GSA).
 #
 # Prerequisites:
 #   1. The management GKE cluster has workloadIdentityConfig.workloadPool set
@@ -9,18 +9,28 @@
 #      workloadMetadataConfig.mode=GKE_METADATA.
 #   2. A Google ServiceAccount granted the roles the providers need (see
 #      README "Required GCP permissions").
-#   3. An IAM binding granting roles/iam.workloadIdentityUser on that GSA to
-#      the provider pods' Kubernetes ServiceAccount, e.g.
-#        serviceAccount:<project>.svc.id.goog[upbound-system/provider-gcp-*]
-#   4. The provider pods' KSA annotated with
+#   3. A KSA with a fixed name for each provider that calls GCP
+#      (provider-gcp-cloudplatform, -compute, -container and -storage), annotated
+#      with
 #        iam.gke.io/gcp-service-account: <gsa-email>
+#      Set both in the serviceAccountTemplate of a DeploymentRuntimeConfig that
+#      the Provider references. Without a name there the KSA is named after the
+#      provider's revision and gets another name with every upgrade.
+#   4. For each of these KSAs an IAM binding granting it
+#      roles/iam.workloadIdentityUser on that GSA. A member names exactly one
+#      KSA, wildcards are not expanded. The namespace is the one the provider
+#      pods run in, crossplane-system for UXP, e.g.
+#        serviceAccount:<project>.svc.id.goog[crossplane-system/provider-gcp-storage]
+#
+# Documentation:
+#   https://docs.upbound.io/manuals/packages/providers/authentication/#gcp-workload-identity
 #
 # With InjectedIdentity the provider obtains credentials from the GKE metadata
 # server — no secret and no impersonation config needed.
 #
-# Note: this is NOT for the GKE cluster created by this configuration (that
-# cluster is the workload cluster — UXP runs on the upper cluster). Use this
-# manifest on the upper management cluster.
+# Note: use this manifest on the upper (management) cluster, where this
+# configuration is installed. It is NOT for the GKE cluster this configuration
+# creates: that one gets a UXP of its own, which doesn't use this ProviderConfig.
 #
 # This ProviderConfig must live in the SAME namespace as the ControlPlane XR
 # (here "platform", see examples/install/namespace.yaml): the composed managed

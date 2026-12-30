@@ -12,11 +12,12 @@
 #      needs (roles/owner on the project, or a narrower set — see README).
 #   3. Grant the federated principal roles/iam.workloadIdentityUser on that
 #      Google ServiceAccount.
-#   4. Note the project ID and the service-account email — they go in this
-#      manifest.
+#   4. Note the project's ID and number, the names of the pool and of its
+#      provider, and the service-account email — they go in this manifest.
 #
 # Documentation:
-#   https://docs.upbound.io/concepts/control-planes/configuration/managed-identities/
+#   https://docs.upbound.io/manuals/packages/providers/authentication/#gcp-upbound-oidc
+#
 # This ProviderConfig must live in the SAME namespace as the ControlPlane XR
 # (here "platform", see examples/install/namespace.yaml): the composed managed
 # resources resolve the ProviderConfig by name within their own namespace.
@@ -29,6 +30,10 @@ spec:
   projectID: crossplane-playground
   credentials:
     source: Upbound
-    # The Google ServiceAccount the Upbound OIDC token is exchanged for.
-    impersonateServiceAccount:
-      name: REPLACE-WITH-SA-EMAIL@crossplane-playground.iam.gserviceaccount.com
+    upbound:
+      federation:
+        # The OIDC Provider in the Workload Identity Pool. It takes the number of
+        # the project the pool is in, not its ID.
+        providerID: projects/REPLACE-WITH-PROJECT-NUMBER/locations/global/workloadIdentityPools/REPLACE-WITH-POOL/providers/REPLACE-WITH-PROVIDER
+        # The email of the Google ServiceAccount the provider acts as.
+        serviceAccount: REPLACE-WITH-SA-EMAIL
